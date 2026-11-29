@@ -441,6 +441,29 @@ def intensive_create():
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
+# ===== 导入时贴进来的九分学长 JSON 原样留一份：intensive_articles/source/<文章 id>.json =====
+# 文章页 ⋯ 菜单「原始 JSON」能打开、复制、下载。翻译失败没建成文章的那次也留一份（source/failed-<时间>.json，
+# 页面上不显示），排查「翻译没成功」这类问题时能拿原文重放。文章列表只认 intensive_articles/ 下一层的 .json。
+def _source_path(article_id):
+    if not _valid_article_id(article_id):
+        raise ValueError(f'无效的文章ID: {article_id!r}')
+    return os.path.join(INTENSIVE_DIR, 'source', f'{article_id}.json')
+
+def _raw_text(raw):
+    return raw if isinstance(raw, str) else json.dumps(raw, ensure_ascii=False)
+
+def _save_source(name, raw):
+    """原样写盘（贴进来什么就存什么，不重新排版）；写不进去只记日志，不影响导入。"""
+    path = os.path.join(INTENSIVE_DIR, 'source', f'{name}.json')
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(_raw_text(raw))
+        return path
+    except Exception as e:
+        logging.warning('[intensive_import] 原始 JSON 没存上 %s：%s', name, e)
+        return None
+
 @intensive_reading_bp.route('/intensive_import_preview', methods=['POST'])
 def intensive_import_preview():
     """先解析一遍九分学长 JSON，把能拿到的东西告诉用户，确认后再导入。"""
@@ -471,6 +494,8 @@ def intensive_import():
             items += [{'id': f"p{k}.{it['id']}", 'en': it['en']} for it in jiufen_import.translation_items(part)]
         zh, error = _translate_items(items)
         if error:
+            kept = _save_source(f"failed-{datetime.now().strftime('%Y%m%d-%H%M%S')}", data.get('raw'))
+            logging.warning('[intensive_import] 翻译没成功：%s（原始 JSON 存在 %s）', error, kept)
             return jsonify({'error': f'翻译没成功：{error}', 'translate_failed': True}), 502
         for k, part in enumerate(parts):
             prefix = f'p{k}.'
@@ -508,6 +533,7 @@ def intensive_import():
         except Exception as e:
             return jsonify({'error': str(e), 'ids': ids}), 500
         ids.append(article_id)
+        _save_source(article_id, data.get('raw'))
         # AI 讲解在后台生成（一篇两分多钟），页面打开文章后自己轮询进度；页面没要求就不生成
         if data.get('explain') and _explain_ready()[0]:
             _start_explain(article_id, obj['exam'])
@@ -534,9 +560,22 @@ def intensive_article(article_id):
             'images': data.get('images') or [],
             'exam': data.get('exam'),
             'explain': _load_explain(article_id) if data.get('exam') else None,
+            'has_source': os.path.exists(_source_path(article_id)),
         }})
     except Exception as e:
         return jsonify({'error': str(e)}), 500
+
+@intensive_reading_bp.route('/intensive_source/<article_id>', methods=['GET'])
+def intensive_source(article_id):
+    """导入时贴进来的原始 JSON（原样的文本）。2026-11-29 之前导入的文章没有留。"""
+    if not _valid_article_id(article_id):
+        return jsonify({'error': '无效的文章ID'}), 400
+    path = _source_path(article_id)
+    if not os.path.exists(path):
+        return jsonify({'error': '这篇文章没有保存原始 JSON（2026-11-29 之前导入的都没有）'}), 404
+    with open(path, 'r', encoding='utf-8') as f:
+        raw = f.read()
+    return jsonify({'success': True, 'raw': raw, 'saved_at': datetime.fromtimestamp(os.path.getmtime(path)).isoformat(timespec='seconds')})
 
 # ===== AI 讲解：按 Lewis 方法把每道题重讲一遍（utils/reading_explain.py，提示词 prompts/intensive_explain.yaml） =====
 # 生成在后台线程里跑：一个题组调一次模型，讲完一块存一次盘，页面轮询 /intensive_explain/<id> 边生成边看。
@@ -860,6 +899,8 @@ def intensive_delete_article():
         os.remove(path)
         if os.path.exists(_explain_path(article_id)):
             os.remove(_explain_path(article_id))
+        if os.path.exists(_source_path(article_id)):
+            os.remove(_source_path(article_id))
 
         # 删除文章相关的所有词汇音频
         delete_article_vocab_audio(article_id)

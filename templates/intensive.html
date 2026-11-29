@@ -466,6 +466,26 @@ body.page-intensive .ir-panel-head input:focus { border-color: var(--w-accent); 
 .ir-audio-row { max-width: 720px; margin: 0 auto; display: flex; align-items: center; gap: 4px; }
 .ir-audio audio { flex: 1; min-width: 0; height: 36px; }
 
+/* ==================== 原始 JSON（⋯ →「原始 JSON」）：桌面居中对话框，手机底部整屏面板 ==================== */
+.ir-src { position: fixed; inset: 0; z-index: 1900; display: flex; align-items: center; justify-content: center; padding: 32px; background: rgba(0, 0, 0, .38); }
+.ir-src[hidden] { display: none; }
+.ir-src-panel { display: flex; flex-direction: column; width: min(880px, 100%); height: min(80vh, 900px); background: var(--w-surface); border: 1px solid var(--w-line); border-radius: var(--w-r-card); box-shadow: 0 16px 48px rgba(0, 0, 0, .18); overflow: hidden; }
+.ir-src-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px 12px 20px; border-bottom: 1px solid var(--w-line); }
+.ir-src-titles { flex: 1; min-width: 0; }
+.ir-src-title { font: 600 16px/1.4 var(--w-cn); color: var(--w-ink); }
+.ir-src-sub { margin-top: 2px; font-size: 13px; color: var(--w-ink3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ir-src-head .ir-btn { height: 34px; }
+.ir-src-head .ir-btn:disabled { opacity: .5; cursor: default; }
+.ir-src-head .ir-x { flex: none; width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; border: none; border-radius: var(--w-r-sm); background: transparent; color: var(--w-ink3); cursor: pointer; }
+.ir-src-head .ir-x:hover { background: var(--w-sunken); color: var(--w-ink); }
+.ir-src-head .ir-x svg { width: 18px; height: 18px; }
+.ir-src-body {
+  flex: 1; min-height: 0; margin: 0; padding: 16px 20px 24px; overflow: auto; background: var(--w-sunken);
+  font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--w-ink);
+  white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; outline: none;
+}
+.ir-src-body.is-msg { font: 15px/1.7 var(--w-cn); color: var(--w-ink2); }
+
 /* ==================== 大图查看 ==================== */
 .ir-modal { position: fixed; inset: 0; z-index: 2000; display: none; background: rgba(0, 0, 0, .88); opacity: 0; transition: opacity .2s; }
 .ir-modal.active { opacity: 1; }
@@ -781,6 +801,14 @@ body.ir-splitting, body.ir-splitting * { cursor: col-resize !important; -webkit-
   .ir-sheet-row svg { width: 20px; height: 20px; flex: none; color: var(--w-ink2); }
   .ir-sheet-row.is-danger, .ir-sheet-row.is-danger svg { color: var(--w-err); }
   .ir-sheet-row:disabled { opacity: .5; }
+  .ir-src { align-items: flex-end; padding: 0; z-index: 1500; }
+  .ir-src-panel { width: 100%; height: calc(100% - 24px - env(safe-area-inset-top)); border: none; border-radius: 16px 16px 0 0; animation: ir-sheet-in .22s ease-out; }
+  .ir-src-head { flex-wrap: wrap; padding: 6px 12px 10px 16px; }
+  .ir-src-head .ir-btn { height: 40px; padding: 0 14px; font-size: 15px; }
+  .ir-src-head .ir-x { width: 44px; height: 44px; margin-right: -6px; }
+  .ir-src-head .ir-x svg { width: 20px; height: 20px; }
+  .ir-src-sub { white-space: normal; }
+  .ir-src-body { padding: 12px 14px calc(20px + env(safe-area-inset-bottom)); font-size: 12px; }
   .ir-segs { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; padding: 3px; border-radius: 10px; background: var(--w-sunken); border: 1px solid var(--w-line); }
   .ir-segs button { height: 38px; padding: 0 2px; border: none; border-radius: 8px; background: transparent; color: var(--w-ink2); font: 500 14px/1 var(--w-cn); }
   .ir-segs button.is-on { background: var(--w-surface); color: var(--w-ink); font-weight: 600; box-shadow: 0 0 0 1px var(--w-line); }
@@ -1140,6 +1168,7 @@ body.ir-splitting, body.ir-splitting * { cursor: col-resize !important; -webkit-
           <button id="uploadImageBtn" class="ir-menu-item" onclick="closeMoreMenu(); triggerImageUpload()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg><span>上传图片</span></button>
           <button class="ir-menu-item" id="jiufenMarksBtn" onclick="menuToggleJiufenMarks()" style="display: none;" role="switch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16"/><path d="M7 16 15.5 7.5a2.1 2.1 0 0 1 3 3L10 19H7Z"/></svg><span>做题时的划线</span><span class="ir-badge" id="jiufenMarksState"></span><span class="ir-switch ir-phone" id="jiufenSwitch"></span></button>
           <button class="ir-menu-item" onclick="menuEditTitle()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg><span>修改标题</span></button>
+          <button class="ir-menu-item" id="sourceJsonBtn" onclick="menuOpenSource()" style="display: none;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4H7a2 2 0 0 0-2 2v4l-2 2 2 2v4a2 2 0 0 0 2 2h1"/><path d="M16 4h1a2 2 0 0 1 2 2v4l2 2-2 2v4a2 2 0 0 1-2 2h-1"/></svg><span>原始 JSON</span></button>
           <label class="ir-menu-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg><span>分类</span>
             <select id="vCategory" class="ir-select">
               <option value="Reading">Reading</option>
@@ -1196,6 +1225,20 @@ body.ir-splitting, body.ir-splitting * { cursor: col-resize !important; -webkit-
   <div class="floating" id="meaningBox" style="display: none;">
     <div class="ir-mb-head ir-phone"><span class="ir-mb-word" id="mbWord"></span><button type="button" class="ir-pill" onclick="playSelectedWord()" aria-label="听发音"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>发音</button><button type="button" class="ir-pill ir-ai-btn" onclick="aiFillMeaning()" aria-label="AI 释义"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span class="ir-ai-lbl">AI 释义</span></button><button type="button" class="ir-x" onclick="cancelMeaning()" aria-label="取消"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
     <div class="ir-mb-row"><textarea id="meaningInput" rows="1" placeholder="写下中文释义，回车保存" title="回车保存，Shift+回车换行" autocomplete="off" enterkeyhint="done" oninput="fitMeaningInput()" onkeydown="if(event.key==='Enter' && !event.shiftKey && !event.isComposing && event.keyCode!==229){ event.preventDefault(); saveMeaning(); } else if(event.key==='Escape'){ event.preventDefault(); cancelMeaning(); }"></textarea><button type="button" class="ir-pop-ai ir-ai-btn ir-desk" onclick="aiFillMeaning()" title="按这句话的语境让 AI 写释义（三击单词会直接标好）"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span class="ir-ai-lbl">AI</span></button><button class="ir-pop-main" onclick="saveMeaning()">保存</button><button class="ir-pop-cancel" onclick="cancelMeaning()">取消</button></div>
+  </div>
+
+  <!-- 原始 JSON：导入时贴进来的那段，原样显示，可复制 / 下载（⋯ 菜单打开） -->
+  <div class="ir-src" id="sourceDialog" hidden role="dialog" aria-modal="true" aria-labelledby="srcTitle" onclick="if(event.target === this) closeSourceDialog()">
+    <div class="ir-src-panel">
+      <div class="ir-grab ir-phone"></div>
+      <div class="ir-src-head">
+        <div class="ir-src-titles"><div class="ir-src-title" id="srcTitle" title="导入时贴进来的原文，复制出来和当初贴的一字不差">原始 JSON</div><div class="ir-src-sub" id="srcSub"></div></div>
+        <button type="button" class="ir-btn ir-btn-primary" id="srcCopy" onclick="copySource()" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg><span>复制</span></button>
+        <button type="button" class="ir-btn" id="srcDownload" onclick="downloadSource()" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg><span>下载</span></button>
+        <button type="button" class="ir-x" onclick="closeSourceDialog()" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      </div>
+      <pre class="ir-src-body" id="srcBody" tabindex="0"></pre>
+    </div>
   </div>
 
   <!-- 手机：遮罩、点高亮弹出的单词卡、列表卡片的操作面板 -->
@@ -1350,6 +1393,53 @@ body.ir-splitting, body.ir-splitting * { cursor: col-resize !important; -webkit-
     function menuEditTitle(){
       if(isPhone() && hasLayer('more')){ swapLayer('more', 'title', hideTitleSheet, true); startEditTitle(); return; }
       closeMoreMenu(); startEditTitle();
+    }
+    // ===== 原始 JSON：导入时贴进来的那段，原样显示；「复制」拿到的和当初贴的一字不差 =====
+    let sourceRaw = null, sourceFor = null;
+    function menuOpenSource(){
+      if(isPhone() && hasLayer('more')){ swapLayer('more', 'source', hideSourceDialog, false); openSourceDialog(); return; }
+      closeMoreMenu(); openSourceDialog();
+      if(isPhone()) openLayer('source', hideSourceDialog, false);
+    }
+    function openSourceDialog(){
+      if(!currentArticle) return;
+      const id = currentArticle.id, body = $id('srcBody');
+      $id('sourceDialog').hidden = false;
+      if(sourceFor === id && sourceRaw !== null){ body.focus({ preventScroll: true }); return; }
+      sourceRaw = null; sourceFor = id; $id('srcCopy').disabled = $id('srcDownload').disabled = true;
+      $id('srcSub').textContent = '加载中…'; body.className = 'ir-src-body is-msg'; body.textContent = ''; body.scrollTop = 0;
+      fetch('/intensive_source/' + encodeURIComponent(id)).then(r => r.json()).then(d => {
+        if(sourceFor !== id) return;
+        if(!d.success){ $id('srcSub').textContent = ''; body.textContent = d.error || '取不到原始 JSON'; return; }
+        sourceRaw = d.raw;
+        const kb = new Blob([d.raw]).size / 1024;
+        $id('srcSub').textContent = `${kb < 1024 ? Math.max(1, Math.round(kb)) + ' KB' : (kb / 1024).toFixed(1) + ' MB'}${d.saved_at ? ' · ' + d.saved_at.replace('T', ' ').slice(0, 16) : ''}`;
+        // 看的时候排成缩进格式（贴进来往往是一整行）；整理不了（前后带了聊天里的引号之类）就照原样显示
+        let shown = d.raw; try{ shown = JSON.stringify(JSON.parse(d.raw), null, 2); }catch(e){}
+        body.className = 'ir-src-body'; body.textContent = shown; body.focus({ preventScroll: true });
+        $id('srcCopy').disabled = $id('srcDownload').disabled = false;
+      }).catch(() => { if(sourceFor === id){ $id('srcSub').textContent = ''; body.textContent = '网络出错，取不到原始 JSON'; } });
+    }
+    function hideSourceDialog(){ $id('sourceDialog').hidden = true; }
+    function closeSourceDialog(){ if($id('sourceDialog').hidden) return; hideSourceDialog(); closeLayer('source'); }
+    function flashBtn(btn, text){ const span = btn.querySelector('span'); const old = span.dataset.label || span.textContent; span.dataset.label = old; span.textContent = text; clearTimeout(btn._flash); btn._flash = setTimeout(() => { span.textContent = old; }, 1600); }
+    function copySource(){
+      if(sourceRaw === null) return;
+      const btn = $id('srcCopy');
+      const fallback = () => {
+        const ta = document.createElement('textarea'); ta.value = sourceRaw; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;';
+        document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, sourceRaw.length);
+        let ok = false; try{ ok = document.execCommand('copy'); }catch(e){} ta.remove();
+        flashBtn(btn, ok ? '已复制' : '复制失败，请手动全选');
+      };
+      if(navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(sourceRaw).then(() => flashBtn(btn, '已复制'), fallback);
+      else fallback();
+    }
+    function downloadSource(){
+      if(sourceRaw === null || !currentArticle) return;
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([sourceRaw], { type: 'application/json' }));
+      a.download = (currentArticle.title || currentArticle.id).replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.json';
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     }
     // 手机上是开关，点完面板不收起，看得见现在的状态
     function menuToggleJiufenMarks(){ if(!isPhone()) closeMoreMenu(); toggleJiufenMarks(); }
@@ -2167,6 +2257,7 @@ body.ir-splitting, body.ir-splitting * { cursor: col-resize !important; -webkit-
     // 全局 ESC 键监听
     document.addEventListener('keydown', function(e){ 
       if(e.key === 'Escape'){ 
+        if(!$id('sourceDialog').hidden){ closeSourceDialog(); return; }
         closeMoreMenu();
         if(isVisible('meaningBox')){ 
           cancelMeaning(); 
@@ -2236,6 +2327,8 @@ body.ir-splitting, body.ir-splitting * { cursor: col-resize !important; -webkit-
       const viewer = document.getElementById('viewer'); const body = viewer.querySelector('.ir-body'); const pane = document.getElementById('examPane');
       viewer.classList.toggle('has-exam', !!exam); body.classList.toggle('has-exam', !!exam);
       document.getElementById('jiufenMarksBtn').style.display = exam && (exam.marks || []).length ? '' : 'none';
+      document.getElementById('sourceJsonBtn').style.display = art && art.has_source ? '' : 'none';
+      if(sourceFor !== (art && art.id)){ sourceFor = null; sourceRaw = null; } closeSourceDialog();
       showExamTab('text');
       if(hasLayer('qs')) closeLayer('qs'); else hideQuestionsSheet();
       examSentenceAt = {};

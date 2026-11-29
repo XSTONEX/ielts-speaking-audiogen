@@ -239,6 +239,63 @@ class ImportRouteTest(unittest.TestCase):
         self.assertNotIn("\n\n\n", art["content_text"])
         self.assertTrue(all(not s["zh"] for p in art["exam"]["paragraphs"] for s in p["sentences"]))
 
+    # ---- 导入时贴进来的 JSON 原样留一份：⋯ 菜单「原始 JSON」打开、复制 ----
+    def source_dir(self):
+        return os.path.join(self.tmp, "intensive_articles", "source")
+
+    def test_pasted_json_is_kept_verbatim_and_readable(self):
+        self.stub_translate(lambda items: self.fail("should not translate"))
+        pasted = "“”“\n" + self.raw + "\n”“”"          # 带着聊天里多出来的引号，原样留，不重排版
+        r = self.client.post("/intensive_import", json={"raw": pasted, "translate": False}, headers=self.headers)
+        self.assertEqual(r.status_code, 200, r.get_json())
+        [article_id] = r.get_json()["ids"]
+        art = self.client.get(f"/intensive_article/{article_id}", headers=self.headers).get_json()["article"]
+        self.assertTrue(art["has_source"])
+        src = self.client.get(f"/intensive_source/{article_id}", headers=self.headers).get_json()
+        self.assertTrue(src["success"])
+        self.assertEqual(src["raw"], pasted)
+        self.assertTrue(src["saved_at"])
+        # 文章列表不会把留的这份当成文章
+        self.assertEqual(self.articles(), [f"{article_id}.json"])
+        self.assertEqual(len(self.client.get("/intensive_list", headers=self.headers).get_json()["items"]), 1)
+        # 删文章一起删
+        self.assertTrue(self.client.post("/intensive_delete_article", json={"id": article_id}, headers=self.headers).get_json()["success"])
+        self.assertEqual(os.listdir(self.source_dir()), [])
+
+    def test_json_object_payload_is_kept_as_json_text(self):
+        self.stub_translate(lambda items: self.fail("should not translate"))
+        r = self.client.post("/intensive_import", json={"raw": load_fixture(), "translate": False}, headers=self.headers)
+        [article_id] = r.get_json()["ids"]
+        raw = self.client.get(f"/intensive_source/{article_id}", headers=self.headers).get_json()["raw"]
+        self.assertEqual(json.loads(raw), load_fixture())
+
+    def test_source_needs_login_and_safe_id(self):
+        self.assertEqual(self.client.get("/intensive_source/whatever").status_code, 401)
+        self.assertEqual(self.client.get("/intensive_source/..%2Fusers", headers=self.headers).status_code, 404)
+        r = self.client.get("/intensive_source/no-such-article", headers=self.headers)
+        self.assertEqual(r.status_code, 404)
+        self.assertIn("没有保存原始 JSON", r.get_json()["error"])
+
+    def test_older_article_has_no_source(self):
+        self.stub_translate(lambda items: self.fail("should not translate"))
+        [article_id] = self.client.post("/intensive_import", json={"raw": self.raw, "translate": False}, headers=self.headers).get_json()["ids"]
+        os.remove(os.path.join(self.source_dir(), f"{article_id}.json"))
+        art = self.client.get(f"/intensive_article/{article_id}", headers=self.headers).get_json()["article"]
+        self.assertFalse(art["has_source"])
+
+    def test_failed_translation_keeps_the_pasted_json_for_diagnosis(self):
+        self.stub_translate(lambda items: (None, "Expecting value: line 1 column 1 (char 0)"))
+        with self.assertLogs(level="WARNING") as logs:
+            r = self.client.post("/intensive_import", json={"raw": self.raw}, headers=self.headers)
+        self.assertEqual(r.status_code, 502)
+        self.assertEqual(self.articles(), [])
+        kept = os.listdir(self.source_dir())
+        self.assertEqual(len(kept), 1)
+        self.assertTrue(kept[0].startswith("failed-"))
+        with open(os.path.join(self.source_dir(), kept[0]), encoding="utf-8") as f:
+            self.assertEqual(f.read(), self.raw)
+        self.assertTrue(any("failed-" in m for m in logs.output), logs.output)
+
     def test_import_requires_login(self):
         r = self.client.post("/intensive_import", json={"raw": self.raw, "translate": False})
         self.assertEqual(r.status_code, 401)

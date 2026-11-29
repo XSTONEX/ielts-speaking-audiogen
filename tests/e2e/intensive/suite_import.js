@@ -55,6 +55,22 @@ module.exports = async function suiteImport({ cfg, browser, engine, t, lib }) {
     ok(v.title === TITLE && v.qs === 5 && v.right === 2 && v.wrong === 2 && v.blank === 1 && v.zh === 0 && v.en === 8 && v.hd === 'ABC' && /对 2 \/ 5/.test(v.score) && /用时 10:00/.test(v.score) && v.ptitle === 'The Glass Bridge', `exam view ${JSON.stringify(v)}`);
     ok(v.marks === 5, `exam-time underlines painted: ${v.marks}`);
 
+    // ---- 原始 JSON：⋯ →「原始 JSON」打开导入时贴的那段，复制出来和当初贴的一字不差；Esc 关 ----
+    await p.click('#moreBtn');
+    ok(await p.isVisible('#sourceJsonBtn'), 'more menu offers 原始 JSON');
+    await p.click('#sourceJsonBtn');
+    await p.waitForFunction(() => !document.getElementById('srcCopy').disabled, null, { timeout: 5000 });
+    const src = await p.evaluate(raw => ({ same: sourceRaw === raw, shown: document.getElementById('srcBody').textContent.includes('"annotationSnapshot"'), sub: document.getElementById('srcSub').textContent, visible: !document.getElementById('sourceDialog').hidden }), RAW);
+    ok(src.same && src.shown && src.visible && /KB/.test(src.sub), `source JSON dialog shows the pasted text ${JSON.stringify(src)}`);
+    if (engine === 'chromium') {
+      await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
+      await p.click('#srcCopy'); await p.waitForTimeout(200);
+      const clip = await p.evaluate(() => navigator.clipboard.readText().catch(e => 'ERR ' + e));
+      ok(clip === RAW && (await p.textContent('#srcCopy span')) === '已复制', `复制 puts the exact pasted text on the clipboard (${clip.length} chars)`);
+    }
+    await p.keyboard.press('Escape'); await p.waitForTimeout(150);
+    ok(await p.evaluate(() => document.getElementById('sourceDialog').hidden), 'Esc closes the source dialog');
+
     // ---- 段落：每段包成一个 .ir-para，段标是实心字母块；段的划分和导入的 exam.paragraphs 一一对应 ----
     const pa = await p.evaluate(() => {
       const secs = [...document.querySelectorAll('#vContent .reader > section.ir-para')];
@@ -205,6 +221,8 @@ module.exports = async function suiteImport({ cfg, browser, engine, t, lib }) {
     const cc = await p.evaluate(() => [...document.querySelectorAll('#vContent .reader > section.ir-para')].map(s => s.querySelector('.ir-plabel').textContent + ':' + s.querySelectorAll('p.en').length).join(','));
     await lib.openArticle(p, IDS.lighthouse);
     const lh = await p.evaluate(() => document.querySelectorAll('#vContent .reader section.ir-para').length);
+    const noSrc = await p.evaluate(() => getComputedStyle(document.getElementById('sourceJsonBtn')).display === 'none');
+    ok(noSrc, 'plain article has no 原始 JSON item');
     ok(cc === '第1段:2,第2段:2,Paragraph C:2' && lh === 0, `plain-article paragraph labels ${cc}; unlabelled plain article sections=${lh}`);
 
     // ---- 列表卡片显示成绩；粘贴文本模式照样能建、能打开 ----
