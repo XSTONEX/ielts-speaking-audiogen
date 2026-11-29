@@ -6,7 +6,7 @@ from datetime import datetime
 from openai import OpenAI
 from core import (
     LISTENING_REVIEW_DIR, is_token_valid, load_tokens, get_proxies,
-    get_openai_http_client, load_prompt, is_safe_path_segment, call_gemini_llm,
+    get_openai_http_client, load_prompt, is_safe_path_segment, call_gemini_llm, parse_llm_json,
 )
 from utils.audio_segment import transcribe_segmented, probe_duration
 from utils.json_store import save_json_atomic
@@ -378,22 +378,13 @@ def _transcribe(audio_file_path):
         return _call_transcription(audio_file_path)
 
 
-def _strip_code_fence(content):
-    """剥掉模型偶尔自作主张套上的 ```json 围栏。"""
-    text = content.strip()
-    if not text.startswith('```'):
-        return text
-    text = re.sub(r'^```[a-zA-Z]*\s*', '', text)
-    return re.sub(r'\s*```$', '', text).strip()
-
-
 def _parse_polish_result(content, model_name):
     """解析润色 LLM 返回的 JSON（支持 {segments:[...]} 或顶层数组）。"""
     if not content or not content.strip():
         return None, f'{model_name} returned empty content'
     try:
-        result = json.loads(_strip_code_fence(content))
-    except json.JSONDecodeError as e:
+        result = parse_llm_json(content)
+    except ValueError as e:
         return None, f'{model_name} returned invalid JSON: {e}'
 
     if isinstance(result, dict) and 'segments' in result:

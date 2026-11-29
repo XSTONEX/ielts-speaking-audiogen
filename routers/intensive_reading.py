@@ -12,7 +12,7 @@ from core import (
     delete_vocab_audio,
     delete_article_vocab_audio, delete_article_audio_files,
     is_safe_path_segment,
-    load_prompt, call_gemini_llm, call_llm, stream_llm
+    load_prompt, call_gemini_llm, call_llm, stream_llm, parse_llm_json
 )
 from utils import jiufen_import, reading_explain
 from utils.json_store import load_json, save_json_atomic
@@ -97,21 +97,36 @@ def _content_html(content):
     paragraphs = [f"<p>{re.sub(r'<', '&lt;', p)}</p>" for p in content.split('\n') if p.strip()]
     return '\n'.join(paragraphs) or f"<p>{re.sub(r'<', '&lt;', content)}</p>"
 
-def _strip_code_fence(content):
-    text = (content or '').strip()
-    m = re.match(r'^```(?:json)?\s*(.*?)\s*```$', text, re.S)
-    return m.group(1) if m else text
+def _translate_batch(cfg, batch, retry=True):
+    """翻一批；返回 ({id: 译文}, 错误)。
 
-def _translate_batch(cfg, batch):
-    """翻一批；返回 ({id: 译文}, 错误)。"""
+    「错误」只指接口本身出错（没 key、超时、5xx……），整次导入算失败、让用户决定要不要不带译文导入。
+    回复解析不出 JSON 不算接口出错（2026-11-29 线上导入两次都栽在这，报 Expecting value: line 1 column 1）：
+    把回复开头记进日志，这一批重试一次，还不行就对半拆开分别翻，拆到单条还翻不出就留空——
+    原文照样能读，导入结果里提示「有 N 条没翻出来」。"""
     try:
         content = call_gemini_llm(cfg, [
             {'role': 'system', 'content': cfg['system_prompt']},
             {'role': 'user', 'content': cfg['user_prompt'].format(items_json=json.dumps(batch, ensure_ascii=False))},
         ])
-        data = json.loads(_strip_code_fence(content))
     except Exception as e:
         return None, str(e)
+    try:
+        data = parse_llm_json(content)
+    except ValueError as e:
+        logging.warning('[intensive_translate] %d 条的这一批回复解析失败%s：%s',
+                        len(batch), '，重试' if retry else ('，拆开再翻' if len(batch) > 1 else '，留空'), e)
+        if retry:
+            return _translate_batch(cfg, batch, retry=False)
+        if len(batch) == 1:
+            return {}, None
+        merged = {}
+        for half in (batch[:len(batch) // 2], batch[len(batch) // 2:]):
+            got, error = _translate_batch(cfg, half, retry=False)
+            if error:
+                return None, error
+            merged.update(got)
+        return merged, None
     rows = data.get('items') if isinstance(data, dict) else data
     wanted = {b['id'] for b in batch}
     got = {str(r.get('id')): str(r.get('zh') or '').strip() for r in rows or [] if isinstance(r, dict)}
@@ -684,7 +699,7 @@ def intensive_lookup():
             {'role': 'system', 'content': cfg['system_prompt']},
             {'role': 'user', 'content': cfg['user_prompt'].format(word=word, context=context)},
         ])
-        meaning = json.loads(_strip_code_fence(reply)).get('meaning')
+        meaning = parse_llm_json(reply).get('meaning')
     except Exception as e:
         print(f"[intensive_lookup] {word!r}: {e}")
         return jsonify({'error': 'AI 释义暂时取不到，请自己写一下'}), 502

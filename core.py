@@ -3,6 +3,7 @@
 """
 
 import os
+import re
 import json
 import secrets
 import hashlib
@@ -287,6 +288,32 @@ def _gemini_request(cfg, messages):
         body['systemInstruction'] = {'parts': [{'text': system}]}
     headers = {'x-goog-api-key': os.getenv('WILDAPI_API_KEY'), 'Content-Type': 'application/json'}
     return _gemini_endpoint(model), headers, body
+
+
+_FENCE_RE = re.compile(r'```[A-Za-z]*[ \t]*\n?(.*?)```', re.S)
+
+
+def parse_llm_json(text):
+    """从模型回复里取出 JSON。要了 JSON 也不一定只回 JSON：WildAPI 的 Gemini 现在不理 responseMimeType，
+    几乎每次都套 ```json 围栏（2026-11-29 实测），偶尔还有 ```JSON、围栏后面跟一句说明、前面一句开场白。
+    依次试：第一个围栏里的内容、整段；每段先整段解析，不行就从第一个 { 或 [ 起解析出一个完整的值（后面多出的字不管）。
+    都不行抛 ValueError（json.JSONDecodeError 也是 ValueError），消息里带回复开头，方便查日志。"""
+    s = (text or '').strip()
+    fence = _FENCE_RE.search(s)
+    tries = ([fence.group(1).strip()] if fence else []) + [s]
+    decoder = json.JSONDecoder()
+    for t in tries:
+        try:
+            return json.loads(t)
+        except ValueError:
+            pass
+        starts = [i for i in (t.find('{'), t.find('[')) if i >= 0]
+        if starts:
+            try:
+                return decoder.raw_decode(t[min(starts):])[0]
+            except ValueError:
+                pass
+    raise ValueError(f'回复不是 JSON（{len(s)} 字）：{s[:120]!r}')
 
 
 def call_gemini_llm(cfg, messages):
