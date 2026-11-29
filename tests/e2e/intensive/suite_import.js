@@ -55,6 +55,63 @@ module.exports = async function suiteImport({ cfg, browser, engine, t, lib }) {
     ok(v.title === TITLE && v.qs === 5 && v.right === 2 && v.wrong === 2 && v.blank === 1 && v.zh === 0 && v.en === 8 && v.hd === 'ABC' && /对 2 \/ 5/.test(v.score) && /用时 10:00/.test(v.score) && v.ptitle === 'The Glass Bridge', `exam view ${JSON.stringify(v)}`);
     ok(v.marks === 5, `exam-time underlines painted: ${v.marks}`);
 
+    // ---- 段落：每段包成一个 .ir-para，段标是实心字母块；段的划分和导入的 exam.paragraphs 一一对应 ----
+    const pa = await p.evaluate(() => {
+      const secs = [...document.querySelectorAll('#vContent .reader > section.ir-para')];
+      return {
+        labels: secs.map(s => (s.querySelector(':scope > p.hd .ir-plabel') || {}).textContent || '').join(''),
+        counts: secs.map(s => s.querySelectorAll(':scope > p.en').length).join(','),
+        want: currentArticle.exam.paragraphs.map(x => x.sentences.length).join(','),
+        loose: document.querySelectorAll('#vContent .reader > p.en, #vContent .reader > p.zh').length,
+        border: secs.slice(1).every(s => getComputedStyle(s).borderTopStyle === 'solid'),
+        chip: (() => { const c = document.querySelector('#vContent .ir-plabel'); const cs = c && getComputedStyle(c); return !!cs && cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && c.offsetHeight >= 28; })(),
+      };
+    });
+    ok(pa.labels === 'ABC' && pa.counts === pa.want && pa.loose === 0 && pa.border && pa.chip, `passage grouped into lettered paragraphs ${JSON.stringify(pa)}`);
+    // 没有字母段标的九分文章：段首自动编号（空心块、不进原文）；只有一句、很短、没句末标点的段当小标题，不编号
+    const un = await p.evaluate(() => {
+      const L = ['A Short Heading', 'First sentence of one.', 'Second sentence of one.', '', 'Only sentence of two.'];
+      let o = 0; const at = L.map(l => { const x = o; o += l.length + 1; return x; });
+      const art = { title: 't', content_text: L.join('\n'), exam: { title: 'Unlabelled', paragraphs: [
+        { label: null, sentences: [{ i: 0, en: L[0], o: at[0] }] },
+        { label: null, sentences: [{ i: 1, en: L[1], o: at[1] }, { i: 2, en: L[2], o: at[2] }] },
+        { label: null, sentences: [{ i: 3, en: L[4], o: at[4] }] } ] } };
+      const box = document.createElement('div'); box.className = 'reader'; document.getElementById('vContent').appendChild(box);
+      renderReader(box, art);
+      const secs = [...box.querySelectorAll(':scope > section.ir-para')];
+      const r = { n: secs.map(s => s.dataset.n).join(','), sub: !!box.querySelector(':scope > p.en.sub'), before: secs.length ? getComputedStyle(secs[0], '::before').content : '', text: [...box.querySelectorAll('p[data-o]')].map(p => p.textContent).join('|'), firstSecNoBorder: secs.length ? getComputedStyle(secs[0]).borderTopStyle : '' };
+      box.remove(); return r;
+    });
+    ok(un.n === '1,2' && un.sub && /^("1"|attr\(data-n\))$/.test(un.before), `unlabelled paragraphs numbered, subheading kept apart ${JSON.stringify(un)}`);
+    ok(un.text === 'A Short Heading|First sentence of one.|Second sentence of one.|Only sentence of two.' && un.firstSecNoBorder === 'none', `auto numbers stay out of the passage text ${JSON.stringify(un)}`);
+    // 线上一半的九分文章段标写在句首「(A) …」（导入时 label 为空），还有的把「(B) 小标题」和下面的正文切成两段：
+    // 段标照样画成实心块、原文文字和下标不变、译文开头抄的「(A) 」藏起来、小标题下的正文接在同一个字母里、不自动编号
+    const pl = await p.evaluate(() => {
+      const rows = [
+        ['(A) Kites were first flown for signalling.', '(A) 风筝最早用于传信号。'], ['They were later used in science.', '后来用于科学。'], null,
+        ['(B) The Age of Experiments', '（B）实验时代'], null,
+        ['Early researchers lifted thermometers on them.', '早期研究者用它们升起温度计。'], null,
+        ['(C) Today kites are mostly a hobby.', '(C) 如今风筝多是爱好。'],
+      ];
+      const L = []; rows.forEach(r => { if (r) L.push(r[0], r[1]); else L.push(''); });
+      let o = 0; const at = L.map(l => { const x = o; o += l.length + 1; return x; });
+      const S = (li, i) => ({ i, en: L[li], o: at[li], zh: L[li + 1], zo: at[li + 1] });
+      const art = { title: 't', content_text: L.join('\n'), exam: { title: 'Lead letters', paragraphs: [
+        { label: null, sentences: [S(0, 0), S(2, 1)] }, { label: null, sentences: [S(5, 2)] },
+        { label: null, sentences: [S(8, 3)] }, { label: null, sentences: [S(11, 4)] } ] } };
+      const box = document.createElement('div'); box.className = 'reader'; document.getElementById('vContent').appendChild(box);
+      renderReader(box, art);
+      const secs = [...box.querySelectorAll(':scope > section.ir-para')];
+      const chip = box.querySelector('.ir-plead'); const cs = chip && getComputedStyle(chip);
+      const text = [...box.querySelectorAll('p[data-o]')].every(p => art.content_text.slice(+p.dataset.o, +p.dataset.o + p.textContent.length) === p.textContent);
+      const r = { secs: secs.map(s => s.querySelector('.ir-plabel').innerText.replace(/[()\s]/g, '') + ':' + s.querySelectorAll('p.en').length + (s.querySelector('.ir-pcont') ? '+cont' : '') + (s.querySelector('p.en.sub') ? '+sub' : '')).join(' '),
+        nums: box.querySelectorAll('section[data-n]').length, chipBlock: !!cs && cs.display === 'block' && chip.offsetHeight >= 28 && chip.offsetHeight <= 32 && chip.innerText.trim() === '(A)' && cs.backgroundColor !== 'rgba(0, 0, 0, 0)', text,
+        zhShown: [...box.querySelectorAll('p.zh')].map(p => p.innerText.trim().slice(0, 3)).join('|'), loose: box.querySelectorAll(':scope > p').length };
+      box.remove(); return r;
+    });
+    ok(pl.secs === 'A:2 B:2+cont+sub C:1' && pl.nums === 0 && pl.chipBlock && pl.text && pl.loose === 0, `"(A) …" leads become paragraph blocks, (B) heading + body stay one paragraph ${JSON.stringify(pl)}`);
+    ok(!/[(（][A-C][)）]/.test(pl.zhShown), `translation lines don't repeat the (A) label ${JSON.stringify(pl.zhShown)}`);
+
     // ---- 原文照样能划词（行首的词、穿过划线层；第 6 句开头的 Visitors 本身就有划线） ----
     for (const s of [0, 2, 5, 6]) {
       await p.evaluate(() => { try { cancelFloat(); } catch (e) {} });
@@ -134,11 +191,21 @@ module.exports = async function suiteImport({ cfg, browser, engine, t, lib }) {
     const hz = await p.evaluate(() => ({ p: [...document.querySelectorAll('#vContent .reader p.zh')].every(x => getComputedStyle(x).display === 'none'), q: [...document.querySelectorAll('#examPane .ir-q-zh')].every(x => getComputedStyle(x).display === 'none'), en: getComputedStyle(document.querySelector('#vContent .reader p.en')).display !== 'none' }));
     await p.click('#zhToggle');
     ok(hz.p && hz.q && hz.en, `译文 toggle hides passage + question Chinese ${JSON.stringify(hz)}`);
+    await p.click('#zhToggle');
+    const flow = await p.evaluate(() => { const sec = document.querySelector('#vContent .reader section.ir-para'); const ens = [...sec.querySelectorAll(':scope > p.en')]; return { inline: ens.every(x => getComputedStyle(x).display === 'inline'), sec: getComputedStyle(sec).display, n: ens.length }; });
+    await p.click('#zhToggle');
+    ok(flow.inline && flow.sec === 'block' && flow.n >= 2, `译文 hidden → a paragraph's sentences run on as one block ${JSON.stringify(flow)}`);
 
     // ---- 普通旧文章没有题目栏、没有划线，自己的高亮照常 ----
     await lib.openArticle(p, IDS.lighthouse);
     const old = await p.evaluate(() => ({ exam: document.querySelector('#viewer .ir-body').classList.contains('has-exam'), pane: getComputedStyle(document.getElementById('examPane')).display, tabs: getComputedStyle(document.getElementById('examTabs')).display, marks: CSS.highlights.get('jiufen') ? CSS.highlights.get('jiufen').size : 0, hl: document.querySelectorAll('#vContent mark.hl:not(.hl-echo)').length, menu: document.getElementById('jiufenMarksBtn').style.display }));
     ok(!old.exam && old.pane === 'none' && old.tabs === 'none' && old.marks === 0 && old.hl === 8 && old.menu === 'none', `old article unchanged ${JSON.stringify(old)}`);
+    // 普通文章里的「第1段」「Paragraph C」也开一段、做成段标块；没有段标的普通文章不包段
+    await lib.openArticle(p, IDS.coldChain);
+    const cc = await p.evaluate(() => [...document.querySelectorAll('#vContent .reader > section.ir-para')].map(s => s.querySelector('.ir-plabel').textContent + ':' + s.querySelectorAll('p.en').length).join(','));
+    await lib.openArticle(p, IDS.lighthouse);
+    const lh = await p.evaluate(() => document.querySelectorAll('#vContent .reader section.ir-para').length);
+    ok(cc === '第1段:2,第2段:2,Paragraph C:2' && lh === 0, `plain-article paragraph labels ${cc}; unlabelled plain article sections=${lh}`);
 
     // ---- 列表卡片显示成绩；粘贴文本模式照样能建、能打开 ----
     await p.evaluate(() => closeViewer()); await p.evaluate(() => loadList()); await p.waitForTimeout(400);

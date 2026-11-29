@@ -293,6 +293,41 @@ body.page-intensive .ir-menu select.ir-select {
 .reader p:first-child.hd { margin-top: 0; }
 .ir-viewer.hide-zh .reader p.zh { display: none; }
 
+/* 段落（.ir-para）：段与段之间留大空 + 一条横线，段首是主题色的段标块（A / Paragraph A / 第1段）；
+   没有段标的段只有横线。段内的句子收紧一点，让「段内近、段间远」一眼能看出来。
+   隐藏译文时，同一段的英文句子接成一整段（和考试卷面一样），段落就是段落 */
+.reader .ir-para { --ir-para-gap: 30px; position: relative; margin-top: var(--ir-para-gap); padding-top: var(--ir-para-gap); border-top: 1px solid var(--w-line); }
+.reader .ir-para:first-child, .reader .ir-ptitle + .ir-para { margin-top: 0; padding-top: 0; border-top: none; }
+.reader .ir-para > p:first-child, .reader .ir-pcont > p:first-child { margin-top: 0; }
+.reader .ir-para > p.en, .reader .ir-pcont > p.en { margin-top: var(--ir-sent-gap, 16px); }
+.reader .ir-para > p.en:first-child, .reader .ir-pcont > p.en:first-child, .reader .ir-para > p.hd + p.en { margin-top: 0; }
+/* 同一个字母下的又一个自然段（九分把「(B) 小标题」和下面的正文切开了）：留段距、不加横线 */
+.reader .ir-pcont { margin-top: calc(var(--ir-para-gap) - 4px); }
+.reader .ir-para > p.hd { margin: 0 0 14px; font: inherit; letter-spacing: 0; }
+.reader .ir-plabel {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 30px; padding: 0 9px;
+  border-radius: 8px; background: var(--w-accent); color: var(--w-surface); font: 700 16px/1 var(--w-en); letter-spacing: .02em;
+}
+.reader .ir-para[data-n]::before {
+  content: attr(data-n); display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 30px; height: 30px; margin: 0 0 14px;
+  border: 1.5px solid var(--w-accent-line); border-radius: 8px; color: var(--w-accent); font: 600 15px/1 var(--w-en);
+  -webkit-user-select: none; user-select: none;
+}
+.ir-viewer.hide-zh .reader .ir-para[data-n]::before { margin-bottom: 12px; }
+/* 段标写在句首的「(A) 」：还是原文文字，画成和上面一样的段标块，独占一行；括号缩成 0 宽 */
+.reader .ir-plead { display: block; box-sizing: border-box; width: fit-content; min-width: 30px; margin: 0 0 14px; line-height: 30px; text-align: center; }
+.reader .ir-pp { font-size: 0; }
+.reader .ir-zlead { display: none; }
+.ir-viewer.hide-zh .reader .ir-plead { margin-bottom: 12px; }
+.reader p.sub { margin-top: 44px; font-weight: 600; }
+.reader p.zh.sub { margin-top: 2px; font-weight: 400; }
+.reader p.sub + p.zh.sub + .ir-para, .reader p.en.sub + .ir-para { margin-top: 16px; padding-top: 0; border-top: none; }
+.ir-viewer.hide-zh .reader .ir-para > p.en, .ir-viewer.hide-zh .reader .ir-pcont > p.en { display: inline; margin: 0 .28em 0 0; }
+.ir-viewer.hide-zh .reader .ir-para > p.en.sub { display: block; margin: 0; }
+.ir-viewer.hide-zh .reader .ir-para > p.hd { margin-bottom: 12px; }
+/* 句子接成一段时，AI 讲解的句号不能再挂在左边空白里（会叠在一起），改成排在句首 */
+.ir-viewer.xp-on.hide-zh .reader .ir-para p[data-s]::before { position: static; display: inline-block; width: auto; margin-right: 5px; vertical-align: 1px; }
+
 /* 高亮只画背景和底线（box-shadow），不加左右内边距，不改变文字位置 */
 .reader mark.hl, .ir-exam mark.hl {
   position: relative; padding: 2px 0 1px; border-radius: 3px 3px 1px 1px;
@@ -455,7 +490,6 @@ body.page-intensive .ir-panel-head input:focus { border-color: var(--w-accent); 
 
 /* ==================== 题目（九分学长导入的文章）：桌面在原文右边，窄屏用「原文 / 题目」切换 ==================== */
 .reader .ir-ptitle { margin: 0 0 28px; font: 600 26px/1.3 var(--w-en); color: var(--w-ink); }
-.reader p.para { margin-top: 32px; }
 .reader .ir-ptitle + p { margin-top: 0; }
 .reader p.ir-ev { background: var(--w-accent-soft); box-shadow: -10px 0 0 var(--w-accent-soft), 10px 0 0 var(--w-accent-soft); border-radius: 2px; transition: background .3s; }
 ::highlight(jiufen) { text-decoration-line: underline; text-decoration-color: var(--w-accent); text-decoration-thickness: 2px; text-decoration-style: solid; text-underline-offset: 4px; }
@@ -772,7 +806,7 @@ body.ir-splitting, body.ir-splitting * { cursor: col-resize !important; -webkit-
   body.page-intensive { --ir-en: 18px; --ir-en-lh: 1.75; --ir-zh: 15.5px; --ir-zh-lh: 1.7; --ir-line-gap: 18px; }
   .reader .ir-ptitle { margin-bottom: 22px; font-size: 24px; }
   .reader p.hd { margin-top: 32px; }
-  .reader p.para { margin-top: 26px; }
+  .reader .ir-para { --ir-para-gap: 24px; --ir-sent-gap: 14px; }
   .reader mark.hl .tooltip, .ir-exam mark.hl .tooltip { display: none !important; }
   .reader mark.hl:hover, .ir-exam mark.hl:hover { background: var(--w-hl); }
 
@@ -2827,29 +2861,72 @@ body.ir-splitting, body.ir-splitting * { cursor: col-resize !important; -webkit-
       const text = art.content_text || '';
       if(!text){ reader.innerHTML = art.content_html || ''; return; }
       // 九分学长导入的文章：每行是什么（段落编号 / 英文第几句 / 译文）存在 exam 里，不用猜
-      const kinds = {};
+      // 每个自然段包成一个 <section class="ir-para">（段标、英文、译文都在里面），段与段的样式才分得开。
+      // starts[行下标] = 这一行开始一个新段；九分学长的段落直接来自原 JSON 的 segments，不靠猜
+      // starts[行下标] = { label, lead }：这一行开始一个新段（lead > 0：段标是句首的「(A) 」，留在原文里画成段标块）；
+      // conts[行下标]：同一个字母下的又一个自然段（九分把「(B) 小标题」和它下面的正文切成两段），接在这个字母的段里
+      const kinds = {}, starts = {}, conts = {};
       if(art.exam){
         const h = document.createElement('h2'); h.className = 'ir-ptitle'; h.textContent = art.exam.title || art.title || '';
         if(h.textContent) reader.appendChild(h);
-        (art.exam.paragraphs || []).forEach(function(para){
+        const paras = (art.exam.paragraphs || []).filter(p => (p.sentences || []).length);
+        // 段标有两种写法：「A The…」导入时已拆成 label；「(A) The…」留在句首（线上一半的文章是这种）
+        const leadOf = para => { if(para.label) return null; const m = /^\(([A-Z])\)\s*/.exec(para.sentences[0].en || ''); return m ? { letter: m[1], len: m[0].length } : null; };
+        const lettered = paras.some(p => p.label || leadOf(p));
+        paras.forEach(function(para){
+          const sents = para.sentences, ld = leadOf(para), letter = para.label || (ld && ld.letter);
           if(para.o != null) kinds[para.o] = { cls: 'hd' };
-          (para.sentences || []).forEach(function(s, k){
-            kinds[s.o] = { cls: 'en' + (!para.label && k === 0 ? ' para' : ''), s: s.i };
-            if(s.zo != null) kinds[s.zo] = { cls: 'zh' };
+          // 九分把小标题单独切成一段：只有一句、很短、句末没有标点 —— 当小标题显示
+          const sub = sents.length === 1 && isSubheading(ld ? sents[0].en.slice(ld.len) : sents[0].en);
+          const at = para.o != null ? para.o : sents[0].o;
+          if(letter) starts[at] = { label: letter, lead: ld ? ld.len : 0 };
+          else if(lettered) conts[at] = true;                    // 有字母的文章：没字母的段接在上一个字母里，不另编号
+          else if(!sub) starts[at] = { label: '', lead: 0 };     // 全篇没有字母：每段自动编号，小标题不算
+          sents.forEach(function(s, k){
+            kinds[s.o] = { cls: sub ? 'en sub' : 'en', s: s.i, end: sub && !lettered, lead: k === 0 && ld ? ld.len : 0 };
+            // 译文开头往往也抄了「(A) 」：上面已经有段标块，这里藏起来（文字还在，下标不变）
+            if(s.zo != null) kinds[s.zo] = { cls: sub ? 'zh sub' : 'zh', zlead: k === 0 && ld ? ld.letter : null };
           });
         });
       }
-      let pos = 0;
+      let pos = 0, sec = null, box = null, autoN = 0;
       text.split('\n').forEach(function(line){
         if(line.trim()){
           const p=document.createElement('p'); p.dataset.o = pos;
           const k = kinds[pos]; p.className = k ? k.cls : lineKind(line);
           if(k && k.s != null) p.dataset.s = k.s;
-          p.textContent = line; reader.appendChild(p);
+          // 普通文章：「A」「Paragraph A」「第1段」这样的段标开始一段；「题目」「范文」之类的小标题结束上一段
+          const st = starts[pos] || (!art.exam && p.className === 'hd' && PARA_LABEL_RE.test(line.trim()) ? { label: line.trim(), lead: 0 } : null);
+          if(st){
+            sec = document.createElement('section'); sec.className = 'ir-para' + (st.label ? ' has-label' : ''); box = null;
+            // 九分学长没有字母段标的文章：段首自动编号（空心块，和原文自带的实心字母分开；只是显示，不进原文、选不中）
+            if(!st.label && art.exam) sec.dataset.n = ++autoN;
+            reader.appendChild(sec);
+          } else if(conts[pos] && sec){
+            box = document.createElement('div'); box.className = 'ir-pcont'; sec.appendChild(box);
+          } else if((k && k.end) || (!k && p.className === 'hd')) sec = box = null;
+          if(st && st.label && p.className === 'hd'){ const t = document.createElement('span'); t.className = 'ir-plabel'; t.textContent = line; p.appendChild(t); }
+          else if(k && k.lead){
+            // 「(A) 」还是原文的一部分（下标不变），只是画成段标块：括号缩成 0 宽，复制出来照样是 (A)
+            const t = document.createElement('span'); t.className = 'ir-plabel ir-plead';
+            const lp = line.slice(0, k.lead), m = /^\((\w)\)(\s*)$/.exec(lp);
+            const pp = x => { const e = document.createElement('span'); e.className = 'ir-pp'; e.textContent = x; return e; };
+            if(m){ t.append(pp('('), m[1], pp(')' + m[2])); } else t.textContent = lp;
+            p.append(t, line.slice(k.lead));
+          }
+          else if(k && k.zlead){
+            const m = new RegExp('^[(（]' + k.zlead + '[)）]\\s*').exec(line);
+            if(m){ const t = document.createElement('span'); t.className = 'ir-zlead'; t.textContent = m[0]; p.append(t, line.slice(m[0].length)); }
+            else p.textContent = line;
+          }
+          else p.textContent = line;
+          (box || sec || reader).appendChild(p);
         }
         pos += line.length + 1;
       });
     }
+    const PARA_LABEL_RE = /^(Paragraph\s+[A-Z0-9]+|第\s*[0-9一二三四五六七八九十]+\s*段|[A-Z])$/;
+    function isSubheading(en){ const t = (en || '').trim(); return t.length > 0 && t.length <= 80 && !/[.!?:;"'”’)]$/.test(t); }
     // 每行的类型决定样式：en 英文原文，zh 中文译文（可以一键隐藏），hd 「Paragraph A」「第1段」这类小标题
     function lineKind(line){
       const t = line.trim();
