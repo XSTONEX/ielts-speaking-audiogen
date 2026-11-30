@@ -25,6 +25,7 @@ from core import LISTENING_DICTATION_DIR, is_token_valid, load_tokens
 from utils.json_store import load_json, save_json_atomic
 from utils.cos_sign import hour_window, signed_get_url
 from utils.listening_grade import text_matches
+from utils import dictation_morph
 
 listening_dictation_bp = Blueprint('listening_dictation', __name__)
 
@@ -106,8 +107,11 @@ def _catalog():
                 for s in dim['sets']:
                     for g in s['groups']:
                         groups[g['id']] = {'set': s, 'group': g}
-            _words_cache.update(mtime=mtime, words=words, by_key={w['key']: w for w in words}, dims=dims, groups=groups)
-        return _words_cache
+            _words_cache.update(mtime=mtime, words=words, by_key={w['key']: w for w in words}, dims=dims, groups=groups,
+                                morph_tokens=dictation_morph.tokens_of(words))
+    # 有新词没拆过就在后台补拆（词根词缀的「·」），不用手动跑什么；拆好之前照常显示、只是没有点
+    dictation_morph.ensure(LISTENING_DICTATION_DIR, _words_cache.get('morph_tokens') or [])
+    return _words_cache
 
 
 # ==================== 音频 ====================
@@ -163,6 +167,8 @@ def _word_payload(word):
         'cue': _cue(word),
         'parts': word['parts'],
         'audio': _audio_url(word),
+        # 答错时正确拼写按词根词缀用浅色「·」隔开：小写单词 → [[块, 类型, 含义], ...]，只给拆了的
+        'morph': dictation_morph.lookup(LISTENING_DICTATION_DIR, word['accepted']) if word['category'] == 'regular' else {},
     }
 
 

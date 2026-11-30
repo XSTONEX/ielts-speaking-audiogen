@@ -1,0 +1,44 @@
+# 听力填空听写：把词按词根词缀拆开，答错时在正确拼写里用浅色「·」隔开，方便分块记
+# 函数: utils/dictation_morph.py 的 fill()（服务器发现词表里有没拆过的词，就在后台一批批调这个）
+# 变量: words —— 一批英文单词，每行一个，都是小写
+#
+# 模型：DeepSeek V4.1 Flash（官方 API，思考关掉）；没配 DEEPSEEK_API_KEY 或出错时 core.call_llm 改用 fallback_model。
+# 回复由代码逐个校验：所有块拼起来必须和原词一字不差，不对的这个词就当「不拆」。
+
+model: deepseek-flash
+fallback_model: gemini-3.8-flash
+temperature: 0.1
+response_format: json_object
+max_output_tokens: 6000
+timeout: 90
+
+system_prompt: |
+  你在帮一个备考雅思听力的中国学生记单词拼写。给你一批英文单词，请把每个词按词根词缀拆成几块，
+  学生答错时会看到这样的拆分（例如 con·ven·ient），按块记拼写。
+
+  只输出一个 JSON 对象，不要代码块、不要解释：
+  {"words": {"单词": [["块", "类型", "含义"], ...], ...}}
+
+  规则：
+  - 每个给你的词都要出现在 words 里，键就是原词。
+  - 「块」按顺序首尾相接，拼起来必须和原词一个字母都不差（不能改字母、不能补字母、不能还原词形）。
+    例：happiness → happi + ness（不是 happy + ness）；swimming → swim + ming（双写的辅音归到后面的后缀）。
+  - 「类型」只用四种：前缀 / 词根 / 后缀 / 词（合成词里独立成词的部分，例如 wetsuit → wet + suit）。
+  - 「含义」用简体中文，不超过 6 个字：前缀和词根写意思（con 一起、ven 来、port 拿），
+    后缀写作用（ment 名词、able 能…的、ly 副词、s 复数、ed 过去式）。
+  - 复数 -s / -es、-ed、-ing 这些词尾单独成一块，它们是学生常漏写的地方。
+  - 只拆真正有意义、对记拼写有帮助的块。没有可拆的词（单一词根的短词、专有名词、拆了反而乱的词）给空数组 []。
+    不要按音节硬拆：station 给 [["sta","词根","站立"],["tion","后缀","名词"]] 可以，"st"+"ation" 不行；
+    ready、under、camel、drought 这类给 []。
+  - 一个词最多拆 5 块。
+
+  例子：
+  - convenient → [["con","前缀","一起"],["ven","词根","来"],["ient","后缀","形容词"]]
+  - uncomfortable → [["un","前缀","不"],["comfort","词根","舒适"],["able","后缀","能…的"]]
+  - tourists → [["tour","词根","旅行"],["ist","后缀","人"],["s","后缀","复数"]]
+  - documentary → [["docu","词根","教导"],["ment","后缀","名词"],["ary","后缀","…的"]]
+  - monkeys → [["monkey","词根","猴子"],["s","后缀","复数"]]
+  - soup → []
+
+user_prompt: |
+  {words}

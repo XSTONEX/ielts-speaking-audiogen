@@ -32,7 +32,7 @@
   <link rel="stylesheet" href="/static/theme.css?v=20261103a">
   <link rel="stylesheet" href="/static/plain.css?v=20261103a">
   <link rel="stylesheet" href="/static/listening.css?v=20261108c">
-  <link rel="stylesheet" href="/static/dictation.css?v=20261130b">
+  <link rel="stylesheet" href="/static/dictation.css?v=20261130c">
   <script src="/static/theme.js?v=20261103a"></script>
   <script src="/static/api-client.js?v=20260919" defer></script>
   <script src="/static/auth.js?v=20260927" defer></script>
@@ -553,13 +553,13 @@ function hintHtml(hint) {
 
 function renderFeedback(w, result) {
   var right = result.closest || w.accepted[0];
-  var d = diff(result.answer, right);
+  var d = diff(result.answer, right, w.morph);
   var also = w.accepted.filter(function (a) { return a !== right; });
   var fb = $('feedback');
   fb.innerHTML =
     '<div class="dt-fb__rows">' +
       '<span class="dt-fb__label">你写的</span><span class="dt-diff dt-diff--mine">' + d.mine + '</span><span></span>' +
-      '<span class="dt-fb__label">正确</span><span class="dt-diff">' + d.right + '</span>' +
+      '<span class="dt-fb__label">正确</span><span class="dt-diff"' + d.tip + '>' + d.right + '</span>' +
       '<button class="dt-mini-play" type="button" data-replay aria-label="再听一遍">' + ICON.speaker + '</button>' +
     '</div>' +
     (also.length ? '<div class="dt-fb__also">也可以写：' + also.map(function (a) { return '<span>' + esc(a) + '</span>'; }).join('、') + '</div>' : '') +
@@ -599,9 +599,27 @@ $('sfxBtn').addEventListener('click', function () {
 renderSfxBtn();
 
 // ===================================================================
+//  词根词缀分块：正确拼写里在块和块之间插浅色「·」（con·ven·ient），悬停看每块的意思。
+//  morph 是后端给的 小写单词 → [[块, 类型, 含义], ...]；没拆过的词就没有点。
+// ===================================================================
+function morphCuts(text, morph) {
+  var cuts = {}, tips = [], re = /[A-Za-z]+/g, m;
+  if (!morph) return { cuts: cuts, tip: '' };
+  while ((m = re.exec(text))) {
+    var segs = morph[m[0].toLowerCase()];
+    if (!Array.isArray(segs) || !segs.length) continue;
+    var at = m.index, joined = '';
+    segs.forEach(function (seg, k) { if (k) cuts[at] = true; at += seg[0].length; joined += seg[0]; });
+    if (joined !== m[0].toLowerCase()) { cuts = {}; tips = []; break; }   // 对不上就整个不画，宁可没有点也不画错
+    tips.push(segs.map(function (seg) { return seg[0] + ' ' + seg[2]; }).join(' · '));
+  }
+  return { cuts: cuts, tip: tips.length ? ' title="' + esc(tips.join('　')) + '"' : '' };
+}
+
+// ===================================================================
 //  逐字母对比：按编辑距离对齐（不分大小写）
 // ===================================================================
-function diff(mine, right) {
+function diff(mine, right, morph) {
   var a = Array.from(mine), b = Array.from(right);
   var la = a.map(function (c) { return c.toLowerCase(); }), lb = b.map(function (c) { return c.toLowerCase(); });
   var n = a.length, m = b.length, dp = [], i, j;
@@ -624,13 +642,16 @@ function diff(mine, right) {
   ops.reverse();
   var vis = function (c) { return c === ' ' ? '␣' : esc(c); };
   var mineHtml = '', rightHtml = '';
+  var mc = morphCuts(right, morph), at = 0;
+  var dot = '<span class="dt-dot" aria-hidden="true">·</span>';
   ops.forEach(function (op) {
+    if (op[0] !== 'extra') { if (mc.cuts[at]) rightHtml += dot; at++; }
     if (op[0] === 'same') { mineHtml += esc(op[1]); rightHtml += esc(op[2]); }
     else if (op[0] === 'sub') { mineHtml += '<span class="bad">' + vis(op[1]) + '</span>'; rightHtml += '<span class="fix">' + vis(op[2]) + '</span>'; }
     else if (op[0] === 'extra') { mineHtml += '<span class="extra">' + vis(op[1]) + '</span>'; }
     else { mineHtml += '<span class="gap"></span>'; rightHtml += '<span class="fix">' + vis(op[2]) + '</span>'; }
   });
-  return { mine: mineHtml, right: rightHtml };
+  return { mine: mineHtml, right: rightHtml, tip: mc.tip };
 }
 
 // ===================================================================
@@ -681,10 +702,10 @@ function renderDone() {
     '<div class="dt-wrong__row dt-wrong__cols"><span></span><span>正确写法</span><span>你写的</span><span>释义</span></div>' +
     res.filter(function (r) { return !r.ok; }).map(function (r) {
       var w = byKey[r.key] || { word: r.key, accepted: [r.key], gloss: '' };
-      var d = diff(r.answer, r.closest || w.accepted[0]);
+      var d = diff(r.answer, r.closest || w.accepted[0], w.morph);
       return '<div class="dt-wrong__row">' +
         '<button class="dt-mini-play" type="button" data-audio="' + esc(w.audio || '') + '" aria-label="听 ' + esc(w.word) + '">' + ICON.speaker + '</button>' +
-        '<span class="dt-diff dt-diff--sm dt-diff--right">' + d.right + '</span>' +
+        '<span class="dt-diff dt-diff--sm dt-diff--right"' + d.tip + '>' + d.right + '</span>' +
         '<span class="dt-diff dt-diff--sm dt-diff--mine">' + d.mine + '</span>' +
         '<span class="dt-wrong__gloss" title="' + esc(w.gloss) + '">' + esc(w.gloss) + '</span>' +
       '</div>';

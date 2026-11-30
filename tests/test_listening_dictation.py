@@ -44,6 +44,10 @@ class CueTest(unittest.TestCase):
 class DictationApiTest(AppTestBase):
     def setUp(self):
         super().setUp()
+        # 读词表会触发后台补拆，测试里一律关掉，绝不发真实请求
+        env = mock.patch.dict(os.environ, {'DICTATION_MORPH_LLM': 'off'})
+        env.start()
+        self.addCleanup(env.stop)
         words = [word('abstract'), word('accent', parts=('1', '4')),
                  word('programme', accepted=['a radio program', 'radio programme']),
                  word('9:15', category='temporal')]
@@ -61,6 +65,15 @@ class DictationApiTest(AppTestBase):
         r = self.post('/api/listening_dictation/session', {'group': group, **extra})
         self.assertEqual(r.status_code, 200, r.get_json())
         return r.get_json()['session']
+
+    def test_words_carry_their_morph_split(self):
+        split = [['ab', '前缀', '离开'], ['stract', '词根', '拉']]
+        self.write_json(os.path.join(ld.LISTENING_DICTATION_DIR, 'morph.json'),
+                        {'version': 1, 'words': {'abstract': split, 'accent': [], 'radio': []}})
+        words = {w['word']: w for w in self.start()['words']}
+        self.assertEqual(words['abstract']['morph'], {'abstract': split})
+        self.assertEqual(words['accent']['morph'], {})            # 看过了、不拆的不给
+        self.assertEqual(words['9:15']['morph'], {})              # 日期时间这类不拆
 
     def test_overview_lists_three_dimensions(self):
         data = self.overview()

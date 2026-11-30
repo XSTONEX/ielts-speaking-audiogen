@@ -142,6 +142,9 @@ html[data-theme="dark"] .dt-kbd--on-big { border-color: rgba(0, 0, 0, .3); }
 .dt-diff .extra { color: var(--w-err); text-decoration: line-through; text-decoration-thickness: 2px; }
 .dt-diff .gap { display: inline-block; width: 2px; height: .85em; margin: 0 2px; vertical-align: -.08em; background: var(--w-err); border-radius: 1px; }
 .dt-diff .fix { color: var(--w-ok); background: var(--w-ok-soft); border-radius: 3px; padding: 0 1px; font-weight: 600; }
+/* 词根词缀分块的点：最浅的字色、不加粗、选不中，复制出来还是原词 */
+.dt-diff .dt-dot { color: var(--w-ink3); font-weight: 400; margin: 0 .08em; user-select: none; -webkit-user-select: none; }
+.dt-diff[title] { cursor: help; }
 
 .dt-mini-play {
   width: 32px; height: 32px; padding: 0; flex-shrink: 0; border-radius: 50%;
