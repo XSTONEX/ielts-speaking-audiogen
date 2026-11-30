@@ -169,8 +169,8 @@ var ICON = {
 };
 var DIM_KEY = 'dictation-dim';
 var SET_KEY = 'dictation-set';
-var OK_PAUSE_MS = 650;        // 答对后自动跳下一个前停多久
-var OK_GLOSS_PAUSE_MS = 1200; // 答对且要显示中文释义时停久一点，读得完；回车或点一下可以提前跳
+var OK_PAUSE_MS = 650;        // 答对、没有新东西要看（释义就是场景标签）时，停这么久就跳
+var READ_PAUSE_MS = 1200;     // 答对有中文释义、或者答错时，停这么久再自动跳（两者一样长）；回车或点一下可以提前跳
 var SFX_KEY = 'dictation-sfx';
 
 // ===================================================================
@@ -570,12 +570,15 @@ async function submit() {
       $('keysAnswer').hidden = true;
     }
     clearTimeout(state.okTimer);
-    state.okTimer = setTimeout(advance, gloss ? OK_GLOSS_PAUSE_MS : OK_PAUSE_MS);
+    state.okTimer = setTimeout(advance, gloss ? READ_PAUSE_MS : OK_PAUSE_MS);
   } else {
     state.phase = 'wrong';
     $('field').classList.add('is-bad');
     $('fieldMark').innerHTML = ICON.cross;
     renderFeedback(w, r.result);
+    // 答错也自动跳，和答对显示释义时一样长
+    clearTimeout(state.okTimer);
+    state.okTimer = setTimeout(advance, READ_PAUSE_MS);
   }
 }
 
