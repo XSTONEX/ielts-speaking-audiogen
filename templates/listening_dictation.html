@@ -174,7 +174,7 @@ var DIM_KEY = 'dictation-dim';
 var SET_KEY = 'dictation-set';
 var OK_PAUSE_MS = 650;        // 答对、没有新东西要看（释义就是场景标签）时，停这么久就跳
 var READ_PAUSE_MS = 1200;     // 答对、有中文释义要看时，停这么久再自动跳
-var WRONG_PAUSE_MS = 3000;    // 答错时停久一点，看清错在哪、正确怎么拼；回车或点一下都可以提前跳
+var WRONG_PAUSE_MS = 2200;    // 答错时停久一点，看清错在哪、正确怎么拼；回车或点一下都可以提前跳
 var SFX_KEY = 'dictation-sfx';
 
 // ===================================================================
@@ -670,7 +670,7 @@ async function submit() {
     $('field').classList.add('is-bad');
     $('fieldMark').innerHTML = ICON.cross;
     renderFeedback(w, r.result);
-    // 答错也自动跳，停 3 秒
+    // 答错也自动跳，停 2.2 秒
     clearTimeout(state.okTimer);
     state.okTimer = setTimeout(advance, WRONG_PAUSE_MS);
   }
