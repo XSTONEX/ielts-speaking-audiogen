@@ -32,7 +32,7 @@
   <link rel="stylesheet" href="/static/theme.css?v=20261103a">
   <link rel="stylesheet" href="/static/plain.css?v=20261103a">
   <link rel="stylesheet" href="/static/listening.css?v=20261108c">
-  <link rel="stylesheet" href="/static/dictation.css?v=20261130c">
+  <link rel="stylesheet" href="/static/dictation.css?v=20261201b">
   <script src="/static/theme.js?v=20261103a"></script>
   <script src="/static/api-client.js?v=20260919" defer></script>
   <script src="/static/auth.js?v=20260927" defer></script>
@@ -361,10 +361,13 @@ function renderHome() {
   var letters = dim.id === 'letter';
   var chips = $('setChips');
   chips.classList.toggle('dt-sets--letters', letters);
-  chips.innerHTML = dim.sets.map(function (x) {
+  chips.innerHTML = dim.sets.map(function (x, i) {
     var on = x.id === set.id;
-    var name = letters && x.label.length === 1 ? '<span class="dt-letter">' + esc(x.label) + '</span>' : esc(x.label);
-    return '<button class="ui-chip' + (on ? ' is-on' : '') + '" type="button" role="tab" aria-selected="' + on + '" data-set="' + x.id + '">' + name +
+    var single = x.label.length === 1;
+    var name = letters && single ? '<span class="dt-letter">' + esc(x.label) + '</span>' : esc(x.label);
+    // 按字母：Z 后面是字符串 / 拼写 / 数值 / 时间四类，中间隔一条竖线
+    var sep = letters && !single && i > 0 && dim.sets[i - 1].label.length === 1 ? '<span class="dt-sets__sep" aria-hidden="true"></span>' : '';
+    return sep + '<button class="ui-chip' + (on ? ' is-on' : '') + '" type="button" role="tab" aria-selected="' + on + '" data-set="' + x.id + '">' + name +
       ' <span class="ui-chip__count">' + x.count + '</span></button>';
   }).join('');
   var onChip = chips.querySelector('.is-on');

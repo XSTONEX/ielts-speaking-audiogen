@@ -35,13 +35,15 @@ _lock = threading.RLock()
 
 CATEGORY_LABELS = {
     'regular': '常规词',
-    'temporal': '日期时间',
-    'numeric_value': '数字数量',
-    'name_spelling': '人名地名',
-    'identifier_string': '编号代码',
+    'temporal': '时间',
+    'numeric_value': '数值',
+    'name_spelling': '拼写',
+    'identifier_string': '字符串',
 }
+# 按字母分时只放单词（常规词），这四类各自单独一个集合排在 Z 后面，和「按题型」里是同一批组、进度共用
+SPECIAL_CATEGORIES = ('identifier_string', 'name_spelling', 'numeric_value', 'temporal')
 # 特殊题型在听之前先给场景标签（考试里空格前面就写着「邮编」「金额」）。数字、人名、编号三类原平台的中文释义
-# 本身就是标签；日期时间类的释义常常就是答案的翻译（四月、一世纪、30-40分钟），只有下面这几个算标签，其余显示「日期时间」。
+# 本身就是标签；日期时间类的释义常常就是答案的翻译（四月、一世纪、30-40分钟），只有下面这几个算标签，其余显示「时间」。
 # 常规词不给提示，中文答完才显示。
 LABEL_GLOSS_CATEGORIES = {'numeric_value', 'name_spelling', 'identifier_string'}
 TEMPORAL_LABELS = {'日期', '时间', '年份', '月'}
@@ -83,14 +85,16 @@ def _build_dims(words):
             })
         return out
 
-    letters = [chr(c) for c in range(ord('A'), ord('Z') + 1)] + ['#']
+    letters = [chr(c) for c in range(ord('A'), ord('Z') + 1)]
+    types = sets_for('type', list(CATEGORY_LABELS), lambda w, v: w['category'] == v, lambda v: CATEGORY_LABELS[v])
+    by_type = {s['id']: s for s in types}
     return [
         {'id': 'part', 'label': '按 Part',
          'sets': sets_for('part', '1234', lambda w, v: v in w['parts'], lambda v: f'Part {v}')},
         {'id': 'letter', 'label': '按字母',
-         'sets': sets_for('letter', letters, lambda w, v: w['letter'] == v, lambda v: '数字' if v == '#' else v)},
-        {'id': 'type', 'label': '按题型',
-         'sets': sets_for('type', list(CATEGORY_LABELS), lambda w, v: w['category'] == v, lambda v: CATEGORY_LABELS[v])},
+         'sets': sets_for('letter', letters, lambda w, v: w['category'] == 'regular' and w['letter'] == v, lambda v: v)
+                 + [by_type[f'type-{c}'] for c in SPECIAL_CATEGORIES if f'type-{c}' in by_type]},
+        {'id': 'type', 'label': '按题型', 'sets': types},
     ]
 
 

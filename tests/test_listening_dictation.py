@@ -37,7 +37,7 @@ class CueTest(unittest.TestCase):
         self.assertEqual(ld._cue({'category': 'identifier_string', 'gloss': '邮编'}), '邮编')
         self.assertEqual(ld._cue({'category': 'numeric_value', 'gloss': '金额'}), '金额')
         self.assertEqual(ld._cue({'category': 'temporal', 'gloss': '日期'}), '日期')
-        self.assertEqual(ld._cue({'category': 'temporal', 'gloss': '四月'}), '日期时间')
+        self.assertEqual(ld._cue({'category': 'temporal', 'gloss': '四月'}), '时间')
         self.assertEqual(ld._cue({'category': 'regular', 'gloss': 'n. 报纸'}), '')
 
 
@@ -81,7 +81,9 @@ class DictationApiTest(AppTestBase):
         part = {s['id']: s['count'] for s in data['dims'][0]['sets']}
         self.assertEqual(part, {'part-1': 4, 'part-4': 1})
         letters = [s['label'] for s in data['dims'][1]['sets']]
-        self.assertEqual(letters, ['A', 'P', '数字'])
+        self.assertEqual(letters, ['A', 'P', '时间'])   # 按字母只放单词，数字时间这类单独成集合
+        # 和「按题型」里是同一批组：进度共用
+        self.assertEqual(data['dims'][1]['sets'][-1]['id'], 'type-temporal')
         self.assertEqual(data['stats']['total'], 4)
 
     def test_a_round_judges_and_moves_on(self):
