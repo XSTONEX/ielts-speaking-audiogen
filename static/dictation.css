@@ -69,6 +69,17 @@ html[data-theme="dark"] .dt-kbd--on-big { border-color: rgba(0, 0, 0, .3); }
 
 /* ==================== 听写 ==================== */
 .dt-runhead .ui-head__tools { gap: 16px; }
+/* 发音：首页页头一组三选一；听写页头一个小按钮，点一下换下一种 */
+.dt-voice .ui-seg__btn { font-size: var(--w-fs-meta); padding: 7px 14px; }
+.dt-voice-btn {
+  height: var(--h-sm); padding: 0 10px; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--w-line); border-radius: var(--w-r-chip); background: var(--w-surface);
+  color: var(--w-ink2); font-size: var(--w-fs-meta); font-family: var(--font-cn); white-space: nowrap; cursor: pointer;
+  transition: border-color .15s, color .15s;
+}
+.dt-voice-btn:hover { border-color: var(--w-big-line); color: var(--w-big); }
+.dt-voice-btn:focus-visible { outline: none; box-shadow: var(--w-ring); }
 .dt-sfx {
   width: var(--h-sm); height: var(--h-sm); padding: 0; flex-shrink: 0;
   display: inline-flex; align-items: center; justify-content: center;

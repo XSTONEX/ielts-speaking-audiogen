@@ -32,7 +32,7 @@
   <link rel="stylesheet" href="/static/theme.css?v=20261103a">
   <link rel="stylesheet" href="/static/plain.css?v=20261103a">
   <link rel="stylesheet" href="/static/listening.css?v=20261108c">
-  <link rel="stylesheet" href="/static/dictation.css?v=20261201e">
+  <link rel="stylesheet" href="/static/dictation.css?v=20261201f">
   <script src="/static/theme.js?v=20261103a"></script>
   <script src="/static/api-client.js?v=20260919" defer></script>
   <script src="/static/auth.js?v=20260927" defer></script>
@@ -50,6 +50,9 @@
           <div class="ui-head__crumb"><a href="/listening_review">听力精听复习</a><span class="sep">/</span><span>填空听写</span></div>
           <h1 class="ui-head__title">听力填空听写<span id="totalMeta" class="ui-head__meta ui-num"></span></h1>
         </div>
+      </div>
+      <div class="ui-head__tools">
+        <div id="voiceSeg" class="ui-seg dt-voice" role="radiogroup" aria-label="发音"></div>
       </div>
     </header>
     <main class="lr-body">
@@ -93,6 +96,7 @@
         </div>
       </div>
       <div class="ui-head__tools">
+        <button id="voiceBtn" class="dt-voice-btn" type="button" title="换发音：九分 → 有道英音 → 有道美音"></button>
         <button id="sfxBtn" class="dt-sfx" type="button" aria-pressed="true" aria-label="提交音效：开" title="提交音效：开"></button>
         <span class="dt-tally" aria-label="本轮对错">
           <span class="dt-tally__ok"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5"/></svg><span id="tallyOk">0</span></span>
@@ -156,7 +160,6 @@
     </main>
   </div>
 
-  <audio id="audio" preload="auto"></audio>
 
 <script>
 // ===================================================================
@@ -259,7 +262,110 @@ var state = {
 };
 
 var $ = function (id) { return document.getElementById(id); };
-var audio = $('audio');
+
+// ===================================================================
+//  单词发音：九分（原平台录音）/ 有道英音 / 有道美音，存在账号里。有道只给常规词，四类特殊题（字符串、拼写、数值、时间）一直九分。
+//  有道的回应不带缓存头，浏览器不会替我们留着，所以页面自己留：每个地址一个预载好的 Audio，
+//  当前词和下一个词都在里面，到下一个词时直接播，不用再等网络。有道放不出来就退回九分。
+// ===================================================================
+var VOICES = ['jiufen', 'youdao_uk', 'youdao_us'];
+var VOICE_NAME = { jiufen: '九分', youdao_uk: '有道英音', youdao_us: '有道美音' };
+var VOICE_SHORT = { jiufen: '九分', youdao_uk: '英音', youdao_us: '美音' };
+state.voice = 'jiufen';
+
+function sourcesFor(w) {
+  var list = [];
+  if (state.voice !== 'jiufen' && w.category === 'regular') {
+    list.push('https://dict.youdao.com/dictvoice?audio=' + encodeURIComponent(w.word) + '&type=' + (state.voice === 'youdao_uk' ? 1 : 2));
+  }
+  if (w.audio) list.push(w.audio);
+  return list;
+}
+
+var Player = {
+  pool: {}, order: [], cur: null, sources: [], idx: 0, token: 0,
+  // 每个地址一个 Audio，预载好放着；只留最近 8 个
+  el: function (url) {
+    var self = this, a = this.pool[url];
+    if (a && !a.error) return a;
+    a = new Audio();
+    a.preload = 'auto';
+    a.src = url;
+    a.addEventListener('play', function () { if (a === self.cur) $('playBtn').classList.add('is-playing'); });
+    ['pause', 'ended', 'error'].forEach(function (ev) {
+      a.addEventListener(ev, function () { if (a === self.cur) $('playBtn').classList.remove('is-playing'); });
+    });
+    this.pool[url] = a;
+    this.order = this.order.filter(function (u) { return u !== url; }).concat(url);
+    while (this.order.length > 8) {
+      var old = this.order.shift(), o = this.pool[old];
+      if (o && o !== this.cur) { o.removeAttribute('src'); o.load(); }
+      delete this.pool[old];
+    }
+    return a;
+  },
+  preload: function (sources) { if (sources[0]) this.el(sources[0]); },
+  // 换一组来源（换词、换发音）；autoplay 为假时只预载、不出声
+  set: function (sources, autoplay) {
+    this.stop();
+    this.sources = sources;
+    this.idx = 0;
+    if (autoplay) this.start(); else this.preload(sources);
+  },
+  start: function () {
+    var self = this, url = this.sources[this.idx];
+    var token = ++this.token;
+    if (!url) {
+      $('playBtn').classList.remove('is-playing');
+      if (state.phase === 'answering') toast('这个词的音频没加载出来', 'error');
+      return;
+    }
+    var a = this.el(url);
+    this.cur = a;
+    var fail = function () { if (self.token === token) { delete self.pool[url]; self.idx += 1; self.start(); } };
+    a.addEventListener('error', fail, { once: true });
+    try { a.currentTime = 0; } catch (e) { /* 还没加载出元数据 */ }
+    var p = a.play();
+    // 浏览器拦住自动播放（NotAllowedError）时安静地停下，点播放按钮或按 Tab 就能听；别的错就换下一个来源
+    if (p && p.catch) p.catch(function (err) { if (err && err.name !== 'NotAllowedError') fail(); });
+  },
+  replay: function () { this.stop(); this.idx = Math.min(this.idx, Math.max(this.sources.length - 1, 0)); this.start(); },
+  stop: function () {
+    this.token++;
+    if (this.cur) this.cur.pause();
+    $('playBtn').classList.remove('is-playing');
+  }
+};
+
+function renderVoice() {
+  $('voiceSeg').innerHTML = VOICES.map(function (v) {
+    var on = v === state.voice;
+    return '<button class="ui-seg__btn' + (on ? ' is-on' : '') + '" type="button" role="radio" aria-checked="' + on + '" data-voice="' + v + '">' + VOICE_NAME[v] + '</button>';
+  }).join('');
+  var b = $('voiceBtn');
+  b.textContent = VOICE_SHORT[state.voice];
+  b.setAttribute('aria-label', '发音：' + VOICE_NAME[state.voice] + '，点一下换下一种');
+}
+
+async function setVoice(v) {
+  if (VOICES.indexOf(v) < 0 || v === state.voice) return;
+  state.voice = v;
+  renderVoice();
+  // 听写中换发音：马上用新的发音再念一遍这个词，下一个词也按新的预载
+  var s = state.session;
+  if (s && !$('runView').hidden && state.phase === 'answering') {
+    Player.set(sourcesFor(current()), true);
+    var next = s.words[s.pos + 1];
+    if (next) Player.preload(sourcesFor(next));
+    $('answer').focus();
+  }
+  var r = await api('PUT', '/api/listening_dictation/settings', { voice: v });
+  if (r.error) toast(r.error, 'error');
+}
+$('voiceSeg').addEventListener('click', function (e) {
+  var b = e.target.closest('[data-voice]');
+  if (b) setVoice(b.dataset.voice);
+});
 
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -310,7 +416,7 @@ async function route() {
 }
 
 function goHome() {
-  audio.pause();
+  Player.stop();
   Sfx.stop();
   clearTimeout(state.okTimer);
   state.session = null;
@@ -494,31 +600,18 @@ function showWord(autoplay) {
   $('keysAnswer').hidden = false;
   input.focus();
   Sfx.stop();
-  audio.src = w.audio;
-  if (autoplay !== false) play();
+  Player.set(sourcesFor(w), autoplay !== false);
   var next = s.words[s.pos + 1];
-  if (next) { var pre = new Audio(); pre.preload = 'auto'; pre.src = next.audio; }
+  if (next) Player.preload(sourcesFor(next));   // 下一个词先载好，到时直接播
 }
-
-function play(src) {
-  if (src) audio.src = src;
-  try { audio.currentTime = 0; } catch (e) { /* 还没加载出元数据 */ }
-  var p = audio.play();
-  if (p && p.catch) p.catch(function () { /* 浏览器拦住自动播放：点播放按钮或按 Tab 就能听 */ });
-}
-audio.addEventListener('play', function () { $('playBtn').classList.add('is-playing'); });
-['pause', 'ended', 'error'].forEach(function (ev) {
-  audio.addEventListener(ev, function () { $('playBtn').classList.remove('is-playing'); });
-});
-audio.addEventListener('error', function () { if (state.phase === 'answering') toast('这个词的音频没加载出来', 'error'); });
 
 function replay() {
   if (!state.session || state.phase === 'done') return;
   var s = state.session;
-  if (state.phase === 'answering') { state.replays += 1; play(); $('answer').focus(); return; }
+  if (state.phase === 'answering') { state.replays += 1; Player.replay(); $('answer').focus(); return; }
   var last = s.results[s.results.length - 1];
   var w = last && s.words.find(function (x) { return x.key === last.key; });
-  if (w) play(w.audio);
+  if (w) Player.set(sourcesFor(w), true);
 }
 $('playBtn').addEventListener('click', replay);
 
@@ -587,7 +680,7 @@ function advance() {
   var s = state.session;
   if (!s || (state.phase !== 'ok' && state.phase !== 'wrong')) return;
   clearTimeout(state.okTimer);
-  if (s.pos >= s.total) { audio.pause(); renderDone(); return; }
+  if (s.pos >= s.total) { Player.stop(); renderDone(); return; }
   showWord(true);
 }
 
@@ -640,6 +733,9 @@ document.addEventListener('keydown', function (e) {
   }
 });
 $('runBack').addEventListener('click', goHome);
+$('voiceBtn').addEventListener('click', function () {
+  setVoice(VOICES[(VOICES.indexOf(state.voice) + 1) % VOICES.length]);
+});
 $('sfxBtn').addEventListener('click', function () {
   Sfx.on = !Sfx.on;
   localStorage.setItem(SFX_KEY, Sfx.on ? 'on' : 'off');
@@ -755,7 +851,7 @@ function renderDone() {
       var w = byKey[r.key] || { word: r.key, accepted: [r.key], gloss: '' };
       var d = diff(r.answer, r.closest || w.accepted[0], w.morph);
       return '<div class="dt-wrong__row">' +
-        '<button class="dt-mini-play" type="button" data-audio="' + esc(w.audio || '') + '" aria-label="听 ' + esc(w.word) + '">' + ICON.speaker + '</button>' +
+        '<button class="dt-mini-play" type="button" data-key="' + esc(r.key) + '" aria-label="听 ' + esc(w.word) + '">' + ICON.speaker + '</button>' +
         '<span class="dt-diff dt-diff--sm dt-diff--right"' + d.tip + '>' + d.right + '</span>' +
         '<span class="dt-diff dt-diff--sm dt-diff--mine">' + d.mine + '</span>' +
         '<span class="dt-wrong__gloss" title="' + esc(w.gloss) + '">' + esc(w.gloss) + '</span>' +
@@ -764,8 +860,9 @@ function renderDone() {
 }
 
 $('wrongList').addEventListener('click', function (e) {
-  var p = e.target.closest('[data-audio]');
-  if (p && p.dataset.audio) play(p.dataset.audio);
+  var p = e.target.closest('[data-key]');
+  var w = p && state.session && state.session.words.find(function (x) { return x.key === p.dataset.key; });
+  if (w) Player.set(sourcesFor(w), true);
 });
 $('redoBtn').addEventListener('click', async function () {
   var r = await api('POST', '/api/listening_dictation/session/' + state.session.id + '/redo');
@@ -790,6 +887,9 @@ $('nextBtn').addEventListener('click', function () {
     d = await r.json();
   } catch (e) { d = null; }
   if (d && d.valid === false) { localStorage.removeItem('authToken'); location.href = '/login'; return; }
+  var st = await api('GET', '/api/listening_dictation/settings');
+  if (st.settings && VOICES.indexOf(st.settings.voice) >= 0) state.voice = st.settings.voice;
+  renderVoice();
   await route();
 })();
 </script>

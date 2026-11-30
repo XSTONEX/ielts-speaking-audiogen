@@ -205,6 +205,16 @@ class DictationApiTest(AppTestBase):
         r.close()
         self.assertEqual(self.client.get('/api/listening_dictation/audio/..%2Fwords.json').status_code, 404)
 
+    def test_voice_setting_defaults_to_jiufen_and_is_saved_per_user(self):
+        r = self.client.get('/api/listening_dictation/settings', headers=self.auth()).get_json()
+        self.assertEqual(r['settings']['voice'], 'jiufen')
+        r = self.client.put('/api/listening_dictation/settings', headers=self.auth(), json={'voice': 'youdao_uk'})
+        self.assertEqual(r.get_json()['settings']['voice'], 'youdao_uk')
+        r = self.client.get('/api/listening_dictation/settings', headers=self.auth()).get_json()
+        self.assertEqual(r['settings']['voice'], 'youdao_uk')
+        r = self.client.put('/api/listening_dictation/settings', headers=self.auth(), json={'voice': 'robot'})
+        self.assertEqual(r.status_code, 400)
+
     def test_needs_login(self):
         r = self.client.get('/api/listening_dictation/overview')
         self.assertEqual(r.status_code, 401)

@@ -42,6 +42,9 @@ CATEGORY_LABELS = {
 }
 # 按字母分时只放单词（常规词），这四类各自单独一个集合排在 Z 后面，和「按题型」里是同一批组、进度共用
 SPECIAL_CATEGORIES = ('identifier_string', 'name_spelling', 'numeric_value', 'temporal')
+# 发音：九分（原平台真人录音）/ 有道英音 / 有道美音。存在每个用户的记录里，手机电脑一致。
+# 有道只用在常规词上，上面四类一直用九分（真人按考试的读法念编号、人名、数字）；有道发音由页面直接请求、预载下一个，不存储。
+VOICES = ('jiufen', 'youdao_uk', 'youdao_us')
 # 特殊题型在听之前先给场景标签（考试里空格前面就写着「邮编」「金额」）。数字、人名、编号三类原平台的中文释义
 # 本身就是标签；日期时间类的释义常常就是答案的翻译（四月、一世纪、30-40分钟），只有下面这几个算标签，其余显示「时间」。
 # 常规词不给提示，中文答完才显示。
@@ -464,6 +467,25 @@ def _next_group(catalog, group_id):
         nxt = groups[i]
         return {'id': nxt['id'], 'title': _group_title({'set': entry['set'], 'group': nxt})}
     return None
+
+
+@listening_dictation_bp.route('/api/listening_dictation/settings', methods=['GET', 'PUT'])
+def settings():
+    """听写设置（目前只有发音来源）。GET 读，PUT {voice} 改。"""
+    username = _username()
+    if not username:
+        return jsonify({'error': '未登录或token无效'}), 401
+    with _lock:
+        records = _load(username)
+        current = records.setdefault('settings', {})
+        if request.method == 'PUT':
+            body = request.get_json(silent=True) or {}
+            voice = body.get('voice')
+            if voice not in VOICES:
+                return jsonify({'error': '没有这种发音'}), 400
+            current['voice'] = voice
+            _save(username, records)
+    return jsonify({'success': True, 'settings': {'voice': current.get('voice') or 'jiufen'}})
 
 
 @listening_dictation_bp.route('/api/listening_dictation/session/<sid>', methods=['GET'])
