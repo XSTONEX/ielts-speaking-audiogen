@@ -32,7 +32,7 @@
   <link rel="stylesheet" href="/static/theme.css?v=20261103a">
   <link rel="stylesheet" href="/static/plain.css?v=20261103a">
   <link rel="stylesheet" href="/static/listening.css?v=20261108c">
-  <link rel="stylesheet" href="/static/dictation.css?v=20261201b">
+  <link rel="stylesheet" href="/static/dictation.css?v=20261201e">
   <script src="/static/theme.js?v=20261103a"></script>
   <script src="/static/api-client.js?v=20260919" defer></script>
   <script src="/static/auth.js?v=20260927" defer></script>
@@ -112,6 +112,7 @@
         <div id="cue" class="dt-cue"></div>
         <div id="field" class="dt-field">
           <input id="answer" class="dt-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-label="写出听到的词">
+          <div id="fieldMine" class="dt-field__mine dt-diff dt-diff--mine" aria-hidden="true"></div>
           <span id="fieldMark" class="dt-field__mark" aria-hidden="true"></span>
         </div>
         <div id="keysAnswer" class="dt-keys dt-only-keys"><span class="dt-keys__tab"><kbd class="dt-kbd">Tab</kbd>重播</span><span><kbd class="dt-kbd">Enter</kbd>提交</span><span><kbd class="dt-kbd">Esc</kbd>退出</span></div>
@@ -463,8 +464,10 @@ function showWord(autoplay) {
   var field = $('field'), input = $('answer');
   field.classList.remove('is-ok', 'is-bad', 'is-warn', 'is-shake');
   $('fieldMark').innerHTML = '';
+  $('fieldMine').innerHTML = '';
   input.value = '';
   input.readOnly = false;
+  fit(input, 22);
   $('feedback').hidden = true;
   $('keysAnswer').hidden = false;
   input.focus();
@@ -497,7 +500,17 @@ function replay() {
 }
 $('playBtn').addEventListener('click', replay);
 
-$('answer').addEventListener('input', function () { $('field').classList.remove('is-warn'); });
+$('answer').addEventListener('input', function () { $('field').classList.remove('is-warn'); fit(this, 22); });
+
+// 字号先按设计给的大字号放，放不下一行就一档档缩小（长短语、编号），最小 minPx
+function fit(el, minPx) {
+  el.style.fontSize = '';
+  var size = parseFloat(getComputedStyle(el).fontSize);
+  while (el.scrollWidth > el.clientWidth + 1 && size > minPx) {
+    size -= 2;
+    el.style.fontSize = size + 'px';
+  }
+}
 
 async function submit() {
   var input = $('answer');
@@ -558,26 +571,27 @@ function renderFeedback(w, result) {
   var right = result.closest || w.accepted[0];
   var d = diff(result.answer, right, w.morph);
   var also = w.accepted.filter(function (a) { return a !== right; });
+  // 打的那一行原地换成标了错处的同一行；正确拼写同样的大字放在正下方，整块居中，不加框
+  var mine = $('fieldMine');
+  mine.innerHTML = d.mine;
+  fit(mine, 20);
   var fb = $('feedback');
   fb.innerHTML =
-    '<div class="dt-fb__rows">' +
-      '<span class="dt-fb__label">你写的</span><span class="dt-diff dt-diff--mine">' + d.mine + '</span><span></span>' +
-      '<span class="dt-fb__label">正确</span><span class="dt-diff"' + d.tip + '>' + d.right + '</span>' +
-      '<button class="dt-mini-play" type="button" data-replay aria-label="再听一遍">' + ICON.speaker + '</button>' +
-    '</div>' +
+    '<div class="dt-fb__right dt-diff"' + d.tip + '>' + d.right + '</div>' +
     (also.length ? '<div class="dt-fb__also">也可以写：' + also.map(function (a) { return '<span>' + esc(a) + '</span>'; }).join('、') + '</div>' : '') +
     // 释义和上面的场景标签一样时不再重复
     (w.gloss && w.gloss !== w.cue ? '<div class="dt-fb__gloss">' + esc(w.gloss) + '</div>' : '') +
     hintHtml(w.hint) +
-    '<div class="dt-fb__foot"><button class="ui-btn ui-btn--primary ui-btn--md" type="button" data-next>下一个<kbd class="dt-kbd dt-kbd--on-big dt-only-keys">Enter</kbd></button></div>';
+    '<div class="dt-fb__next"><span class="dt-only-keys"><kbd class="dt-kbd">Enter</kbd>下一个</span><span class="dt-only-touch">点一下继续</span></div>';
   fb.hidden = false;
   $('keysAnswer').hidden = true;
+  fit(fb.querySelector('.dt-fb__right'), 20);
   $('answer').focus();
 }
 
-$('feedback').addEventListener('click', function (e) {
-  if (e.target.closest('[data-next]')) { advance(); return; }
-  if (e.target.closest('[data-replay]')) replay();
+// 答错后点页头以下任意处（播放按钮除外）进入下一个：手机上答错时键盘会收起，没有回车可按
+$('runView').addEventListener('click', function (e) {
+  if (state.phase === 'wrong' && !e.target.closest('#playBtn, .dt-runhead')) advance();
 });
 
 document.addEventListener('keydown', function (e) {

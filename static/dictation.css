@@ -6,6 +6,17 @@
    窄屏（≤640px，手机或缩小的浏览器窗口）：听写和小结藏起全局导航，只留紧凑页头，播放和输入都在上半屏。
    ============================================================ */
 
+/* 听写页整体字号比站内其他页大一档（用户 2026-12-01 要求）：只在三个视图里改，全局导航不受影响 */
+#homeView, #runView, #doneView {
+  --w-fs-meta: 14px;
+  --w-fs-ui: 16px;
+  --w-fs-en: 19px;
+  --w-fs-title: 24px;
+  --dt-fs-answer: 46px;   /* 输入框：打的字要大，记得更清楚（用户 2026-12-01） */
+  --dt-fs-diff: 40px;     /* 答错时下面那行正确拼写 */
+  --dt-fs-gloss: 24px;    /* 答错时的中文释义 */
+}
+
 .dt-kbd {
   display: inline-flex; align-items: center; justify-content: center;
   height: 20px; padding: 0 6px; margin-right: 4px;
@@ -74,6 +85,8 @@ html[data-theme="dark"] .dt-kbd--on-big { border-color: rgba(0, 0, 0, .3); }
 .dt-tally__bad { color: var(--w-err); }
 .dt-tally svg { width: 14px; height: 14px; }
 
+/* 听写页铺满一屏：答错后点页头以下任意处都能进入下一个 */
+#runView { min-height: 100vh; min-height: 100dvh; }
 .dt-track { height: 3px; background: var(--w-big-track); }
 .dt-track > i { display: block; height: 100%; width: 0; background: var(--w-big); transition: width .3s ease; }
 
@@ -95,19 +108,27 @@ html[data-theme="dark"] .dt-kbd--on-big { border-color: rgba(0, 0, 0, .3); }
 
 .dt-cue { min-height: 30px; margin-top: 26px; display: flex; align-items: center; justify-content: center; }
 
-.dt-field { position: relative; width: 100%; max-width: 520px; margin-top: 6px; }
+.dt-field { position: relative; width: 100%; max-width: 640px; margin-top: 6px; }
 .dt-input {
-  width: 100%; height: 56px; padding: 0 44px;
+  width: 100%; height: 84px; padding: 0 48px;
   border: none !important; border-bottom: 2px solid var(--w-line-strong) !important; border-radius: 0;
   background: transparent !important; color: var(--w-ink);
-  font-family: var(--font-en) !important; font-size: var(--w-fs-title); text-align: center; letter-spacing: .5px;
+  font-family: var(--font-en) !important; font-size: var(--dt-fs-answer); text-align: center; letter-spacing: .5px;
   outline: none; box-shadow: none !important; transition: border-color .15s;
 }
 .dt-input::placeholder { color: transparent; }
 .dt-input:focus { border-bottom-color: var(--w-big) !important; }
 .dt-field.is-warn .dt-input { border-bottom-color: var(--w-warn) !important; }
 .dt-field.is-ok .dt-input { border-bottom-color: var(--w-ok) !important; color: var(--w-ok); }
-.dt-field.is-bad .dt-input { border-bottom-color: var(--w-err) !important; color: var(--w-ink2); }
+.dt-field.is-bad .dt-input { border-bottom-color: var(--w-err) !important; color: transparent; }
+/* 答错时：输入框里的字换成标了错处的同一行（字号、位置不变） */
+.dt-field__mine {
+  position: absolute; left: 0; right: 0; top: 0; height: 84px; padding: 0 48px;
+  display: none; align-items: center; justify-content: center;
+  white-space: nowrap; overflow: hidden; pointer-events: none;
+  font-size: var(--dt-fs-answer); color: var(--w-ink2);
+}
+.dt-field.is-bad .dt-field__mine { display: flex; }
 .dt-field__mark {
   position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
   width: 26px; height: 26px; border-radius: 50%; display: none; align-items: center; justify-content: center;
@@ -122,22 +143,20 @@ html[data-theme="dark"] .dt-kbd--on-big { border-color: rgba(0, 0, 0, .3); }
 .dt-keys__tab { display: none; }
 
 /* 答错的反馈卡 */
-.dt-fb { width: 100%; margin-top: 26px; padding: 18px 22px 16px 22px; background: var(--w-surface); border: 1px solid var(--w-line); border-radius: var(--w-r-card); }
-.dt-fb__rows { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 14px; row-gap: 10px; align-items: center; }
-.dt-fb__label { font-size: var(--w-fs-meta); color: var(--w-ink3); white-space: nowrap; }
-.dt-fb__also { margin-top: 10px; font-size: var(--w-fs-meta); color: var(--w-ink3); }
+.dt-fb { width: 100%; max-width: 640px; margin-top: 18px; display: flex; flex-direction: column; align-items: center; text-align: center; cursor: pointer; }
+.dt-fb__right { width: 100%; white-space: nowrap; overflow: hidden; }
+.dt-fb__also { margin-top: 8px; font-size: var(--w-fs-meta); color: var(--w-ink3); }
 .dt-fb__also span { font-family: var(--font-en); color: var(--w-ink2); }
-.dt-fb__gloss { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--w-line); font-size: var(--w-fs-ui); color: var(--w-ink2); }
-.dt-fb__hint { margin-top: 14px; padding: 10px 12px; border-radius: var(--w-r-inner); background: var(--w-warn-soft); font-size: var(--w-fs-meta); line-height: 1.75; color: var(--w-ink2); }
+.dt-fb__gloss { margin-top: 18px; font-size: var(--dt-fs-gloss); line-height: 1.5; color: var(--w-ink); }
+.dt-fb__next { margin-top: 26px; font-size: var(--w-fs-meta); color: var(--w-ink3); }
+.dt-fb__hint { width: 100%; max-width: 520px; margin-top: 16px; text-align: left; padding: 10px 12px; border-radius: var(--w-r-inner); background: var(--w-warn-soft); font-size: var(--w-fs-meta); line-height: 1.75; color: var(--w-ink2); }
 .dt-fb__hint b { font-weight: 600; color: var(--w-warn); margin-right: 8px; }
 .dt-fb__hint code { font-family: var(--font-en); font-size: var(--w-fs-meta); padding: 1px 5px; border-radius: 4px; background: var(--w-surface); color: var(--w-ink); }
 .dt-fb__hint p { margin: 0; }
 .dt-fb__hint p + p { margin-top: 4px; }
-.dt-fb__foot { display: flex; justify-content: flex-end; margin-top: 16px; }
-.dt-fb__foot .ui-btn { padding: 0 22px; }
 
 /* 逐字母对比：你写的那行标出写错（红底）/ 多写（划掉）/ 漏写（红竖线），正确那行把对应字母标绿 */
-.dt-diff { font-family: var(--font-en); font-size: var(--w-fs-title); line-height: 1.35; letter-spacing: .5px; color: var(--w-ink); overflow-wrap: anywhere; }
+.dt-diff { font-family: var(--font-en); font-size: var(--dt-fs-diff); line-height: 1.35; letter-spacing: .5px; color: var(--w-ink); overflow-wrap: anywhere; }
 .dt-diff--mine { color: var(--w-ink2); }
 .dt-diff--sm { font-size: var(--w-fs-en); letter-spacing: 0; }
 .dt-diff .bad { color: var(--w-err); background: var(--w-err-soft); border-radius: 3px; padding: 0 1px; }
@@ -188,6 +207,7 @@ html[data-theme="dark"] .dt-kbd--on-big { border-color: rgba(0, 0, 0, .3); }
 
 /* ==================== 触屏：没有键盘，快捷键提示都藏起来 ==================== */
 @media (pointer: coarse) { .dt-only-keys { display: none !important; } }
+@media (pointer: fine) { .dt-only-touch { display: none !important; } }
 
 /* ==================== 窄屏：手机 / 缩小的浏览器窗口 ==================== */
 @media (max-width: 820px) {
@@ -241,17 +261,16 @@ html[data-theme="dark"] .dt-kbd--on-big { border-color: rgba(0, 0, 0, .3); }
   .dt-replay { display: none; }
   .dt-cue { min-height: 26px; margin-top: 18px; }
   .dt-field { max-width: none; margin-top: 0; }
-  .dt-input { height: 52px; padding: 0 36px; }
+  .dt-input { height: 64px; padding: 0 36px; }
+  .dt-field__mine { height: 64px; padding: 0 36px; }
   .dt-field__mark { right: 4px; }
   .dt-keys { gap: 16px; margin-top: 14px; }
   .dt-keys__tab { display: inline; }
-  .dt-fb { margin-top: 18px; padding: 14px 16px; }
-  .dt-fb__rows { column-gap: 12px; row-gap: 8px; }
-  .dt-fb .dt-diff { font-size: var(--w-fs-en); }
+  .dt-fb { margin-top: 14px; }
+  #runView { --dt-fs-answer: 36px; --dt-fs-diff: 32px; --dt-fs-gloss: 20px; }
   .dt-fb__also { margin-top: 8px; }
-  .dt-fb__gloss { margin-top: 10px; padding-top: 10px; }
-  .dt-fb__foot { margin-top: 14px; }
-  .dt-fb__foot .ui-btn { width: 100%; height: 46px; }
+  .dt-fb__gloss { margin-top: 14px; }
+  .dt-fb__next { margin-top: 20px; }
 
   .dt-done__hero { gap: 16px; margin-bottom: 16px; }
   .dt-ring { width: 96px; height: 96px; }
