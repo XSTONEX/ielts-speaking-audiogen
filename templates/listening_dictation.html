@@ -368,7 +368,9 @@ function renderHome() {
     var name = letters && single ? '<span class="dt-letter">' + esc(x.label) + '</span>' : esc(x.label);
     // 按字母：Z 后面是字符串 / 拼写 / 数值 / 时间四类，中间隔一条竖线
     var sep = letters && !single && i > 0 && dim.sets[i - 1].label.length === 1 ? '<span class="dt-sets__sep" aria-hidden="true"></span>' : '';
-    return sep + '<button class="ui-chip' + (on ? ' is-on' : '') + '" type="button" role="tab" aria-selected="' + on + '" data-set="' + x.id + '">' + name +
+    var bg = setFill(x, on);
+    return sep + '<button class="ui-chip' + (on ? ' is-on' : '') + '" type="button" role="tab" aria-selected="' + on + '" data-set="' + x.id + '"' +
+      (bg ? ' style="background: ' + bg + '"' : '') + '>' + name +
       ' <span class="ui-chip__count">' + x.count + '</span></button>';
   }).join('');
   var onChip = chips.querySelector('.is-on');
@@ -382,9 +384,26 @@ function renderHome() {
 
 // 整张卡片就是进度条：听写中浅蓝铺到当前进度；听完过就按最好的一轮画绿（对）+ 红（错）
 function tint(token, pct) { return 'color-mix(in srgb, var(' + token + ') ' + pct + '%, var(--w-surface))'; }
-function fill(stops) {
+function fill(stops, rest) {
   var at = 0, parts = stops.map(function (s) { var p = s[0] + ' ' + at + '% ' + (at + s[1]) + '%'; at += s[1]; return p; });
-  return 'linear-gradient(90deg, ' + parts.join(', ') + ', var(--w-surface) ' + at + '% 100%)';
+  return 'linear-gradient(90deg, ' + parts.join(', ') + ', ' + (rest || 'var(--w-surface)') + ' ' + at + '% 100%)';
+}
+
+// 分类小框也是进度条：把这一类里各组按卡片的算法加起来——听完的组按最好一轮记绿（对）红（错），
+// 正在听的组记浅蓝（听到第几个），按这一类的总词数算比例。选中的那个没铺到的部分保持浅蓝底
+function setFill(set, on) {
+  var ok = 0, bad = 0, live = 0;
+  set.groups.forEach(function (g) {
+    if (g.session) live += g.session.pos;
+    else if (g.best) { ok += g.best.right; bad += g.best.total - g.best.right; }
+  });
+  if (!ok && !bad && !live) return '';
+  var total = Math.max(set.count, ok + bad + live);
+  var stops = [];
+  if (ok) stops.push([tint('--w-ok', 20), ok * 100 / total]);
+  if (bad) stops.push([tint('--w-err', 18), bad * 100 / total]);
+  if (live) stops.push([tint('--w-big', 16), live * 100 / total]);
+  return fill(stops, on ? 'var(--w-big-soft)' : null);
 }
 
 function groupCard(g, set) {
