@@ -56,6 +56,16 @@ html[data-theme="dark"] .dt-kbd--on-big { border-color: rgba(0, 0, 0, .3); }
 
 /* ==================== 听写 ==================== */
 .dt-runhead .ui-head__tools { gap: 16px; }
+.dt-sfx {
+  width: var(--h-sm); height: var(--h-sm); padding: 0; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: none; border-radius: var(--w-r-chip); background: transparent; color: var(--w-ink2);
+  cursor: pointer; transition: background .15s, color .15s;
+}
+.dt-sfx:hover { background: var(--w-sunken); color: var(--w-ink); }
+.dt-sfx:focus-visible { outline: none; box-shadow: var(--w-ring); }
+.dt-sfx.is-off { color: var(--w-ink3); }
+.dt-sfx svg { width: 16px; height: 16px; }
 .dt-tally { display: inline-flex; align-items: center; gap: 16px; font-size: var(--w-fs-ui); font-variant-numeric: tabular-nums; }
 .dt-tally > span { display: inline-flex; align-items: center; gap: 5px; }
 .dt-tally__ok { color: var(--w-ok); }
