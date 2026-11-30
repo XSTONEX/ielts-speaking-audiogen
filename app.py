@@ -28,6 +28,7 @@ from routers.study_tips import study_tips_bp
 from routers.asr_transcription import asr_bp
 from routers.writing_logic import writing_bp
 from routers.listening_review import listening_review_bp
+from routers.listening_dictation import listening_dictation_bp
 from routers.learning import learning_bp
 from routers.home import home_bp
 
@@ -42,6 +43,7 @@ app.register_blueprint(study_tips_bp)
 app.register_blueprint(asr_bp)
 app.register_blueprint(writing_bp)
 app.register_blueprint(listening_review_bp)
+app.register_blueprint(listening_dictation_bp)
 app.register_blueprint(learning_bp)
 app.register_blueprint(home_bp)
 
@@ -61,6 +63,7 @@ PUBLIC_ENDPOINTS = frozenset({
     'study_tips.study_techniques_page', 'asr.audio_transcription_page',
     'writing.writing_practice_page',
     'listening_review.listening_review_page', 'listening_review.listening_notes_page',
+    'listening_dictation.dictation_page',
     # 登录流程本身
     'auth.user_login', 'auth.verify_token',
     # 只读的媒体文件：<audio>/<img>/下载链接/新窗口打开都发不了 Authorization 头。
@@ -71,6 +74,7 @@ PUBLIC_ENDPOINTS = frozenset({
     'intensive_reading.get_article_audio',
     'vocabulary.serve_vocabulary_audio', 'writing.small_serve_image',
     'reading.serve_reading_file', 'reading.reading_view',
+    'listening_dictation.serve_audio',
 })
 
 # 这两个音频接口本来就允许把 token 放在 ?token= 里（<audio src> 只能这样带），规则照旧

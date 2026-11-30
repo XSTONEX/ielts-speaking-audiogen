@@ -53,6 +53,7 @@ WRITING_TEMPLATE_FILE = 'writing_correction/resource/写作模板.json'
 WRITING_IMAGES_DIR = 'writing_correction/images'
 WRITING_CHAT_DIR = 'writing_correction/data/chat_history'
 LISTENING_REVIEW_DIR = 'listening_review'
+LISTENING_DICTATION_DIR = 'listening_dictation'
 PROMPTS_DIR = os.path.join(os.path.dirname(__file__), 'prompts')
 
 # 代理配置（用于访问需要翻墙的外部 API，如 Groq / DeerAPI）
@@ -483,6 +484,7 @@ def init_directories():
     os.makedirs(WRITING_IMAGES_DIR, exist_ok=True)
     os.makedirs(WRITING_CHAT_DIR, exist_ok=True)
     os.makedirs(LISTENING_REVIEW_DIR, exist_ok=True)
+    os.makedirs(LISTENING_DICTATION_DIR, exist_ok=True)
 
 
 # ==================== Token 管理 ====================

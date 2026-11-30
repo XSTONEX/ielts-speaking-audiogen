@@ -1,0 +1,638 @@
+<!-- 设计稿：https://claude.ai/artifact/SiEreNL4LRvCV6gBg3iuvV 「听力填空听写 · 设计稿」。改样式先改画布，再改这个文件和 static/dictation.css。接口见 routers/listening_dictation.py。 -->
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <script>
+    (function () {
+      try {
+        var preference = localStorage.getItem('ui-theme');
+        if (preference !== 'light' && preference !== 'dark' && preference !== 'system') preference = 'system';
+        var isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var theme = preference === 'system' ? (isDark ? 'dark' : 'light') : preference;
+        var root = document.documentElement;
+        root.dataset.themePreference = preference;
+        root.dataset.theme = theme;
+        root.style.colorScheme = theme;
+        root.classList.toggle('dark', theme === 'dark');
+      } catch (error) {
+        document.documentElement.dataset.themePreference = 'system';
+        document.documentElement.dataset.theme = 'light';
+        document.documentElement.style.colorScheme = 'light';
+      }
+    })();
+  </script>
+  <meta charset="UTF-8" />
+  <script src="/static/auth-fetch.js?v=20260927"></script>
+  <title>听力填空听写 · IELTS Lab</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <link rel="icon" type="image/x-icon" href="/static/favicon.ico">
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/static/favicon-16x16.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png">
+  <link rel="stylesheet" href="/static/theme.css?v=20261103a">
+  <link rel="stylesheet" href="/static/plain.css?v=20261103a">
+  <link rel="stylesheet" href="/static/listening.css?v=20261108c">
+  <link rel="stylesheet" href="/static/dictation.css?v=20261130a">
+  <script src="/static/theme.js?v=20261103a"></script>
+  <script src="/static/api-client.js?v=20260919" defer></script>
+  <script src="/static/auth.js?v=20260927" defer></script>
+  <script src="/static/ui-feedback.js?v=20260919" defer></script>
+  <script src="/static/app-shell.js?v=20261103a" defer></script>
+</head>
+<body class="theme-page page-listening page-dictation ui-plain">
+
+  <!-- ==================== 首页：选一组 ==================== -->
+  <div id="homeView" hidden>
+    <header class="ui-head lr-head">
+      <div class="ui-head__lead">
+        <a class="ui-icon-btn ui-icon-btn--back" href="/listening_review" aria-label="返回听力精听复习"></a>
+        <div class="ui-head__main">
+          <div class="ui-head__crumb"><a href="/listening_review">听力精听复习</a><span class="sep">/</span><span>填空听写</span></div>
+          <h1 class="ui-head__title">听力填空听写<span id="totalMeta" class="ui-head__meta ui-num"></span></h1>
+        </div>
+      </div>
+    </header>
+    <main class="lr-body">
+      <div class="lr-container">
+        <section id="stats" class="ui-stats dt-stats" aria-label="听写概况" hidden>
+          <div class="ui-stat"><div class="ui-stat__num"><span id="stDone"></span><span id="stTotal" class="ui-stat__unit"></span></div><div class="ui-stat__label">已听写</div></div>
+          <div class="ui-stat"><div class="ui-stat__num"><span id="stAcc"></span><span id="stAccUnit" class="ui-stat__unit">%</span></div><div class="ui-stat__label">正确率</div></div>
+          <div class="ui-stat"><div class="ui-stat__num"><span id="stWrong"></span><span class="ui-stat__unit">词</span></div><div class="ui-stat__label">错词</div></div>
+          <div class="ui-stat"><div class="ui-stat__num"><span id="stToday"></span><span class="ui-stat__unit">次</span></div><div class="ui-stat__label">今天</div></div>
+        </section>
+
+        <section id="resumeCard" class="ui-card ui-card--accent lr-continue dt-resume" aria-label="继续上次" hidden>
+          <div class="lr-continue__main">
+            <div class="ui-eyebrow" style="margin-bottom: 4px;">继续上次</div>
+            <div id="resumeTitle" class="lr-continue__title"></div>
+            <div class="ui-progress"><div class="ui-progress__bar"><i id="resumeBar"></i></div><span id="resumeNum" class="ui-progress__num"></span></div>
+          </div>
+          <button id="resumeBtn" class="ui-btn ui-btn--primary" type="button">接着听</button>
+        </section>
+
+        <div class="dt-dim"><div id="dimSeg" class="ui-seg" role="tablist" aria-label="分类方式"></div></div>
+        <div id="setChips" class="dt-sets" role="tablist" aria-label="分类"></div>
+        <div class="dt-set-head"><h2 id="setTitle" class="dt-set-head__title"></h2><span id="setMeta" class="lr-meta ui-num"></span></div>
+        <div id="groupGrid" class="dt-groups"></div>
+        <div id="emptyBox" class="ui-empty" hidden>
+          <p class="ui-empty__title">还没有词表</p>
+          <p class="ui-empty__text">先运行 script/import_dictation_words.py 导入词表。</p>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- ==================== 听写 ==================== -->
+  <div id="runView" hidden>
+    <header class="ui-head dt-runhead">
+      <div class="ui-head__lead">
+        <button id="runBack" class="ui-icon-btn ui-icon-btn--back" type="button" aria-label="退出听写，进度已保存"></button>
+        <div class="ui-head__main">
+          <div class="ui-head__crumb"><a href="/listening_review/dictation" data-home>填空听写</a><span class="sep">/</span><span id="runMode">听写</span></div>
+          <h1 class="ui-head__title"><span id="runTitle" class="lr-title-text"></span></h1>
+        </div>
+      </div>
+      <div class="ui-head__tools">
+        <span class="dt-tally" aria-label="本轮对错">
+          <span class="dt-tally__ok"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5"/></svg><span id="tallyOk">0</span></span>
+          <span class="dt-tally__bad"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg><span id="tallyBad">0</span></span>
+        </span>
+      </div>
+    </header>
+    <div class="dt-track" aria-hidden="true"><i id="runTrack"></i></div>
+    <main class="lr-body">
+      <div class="dt-stage">
+        <div class="dt-count"><b id="runPos">1</b> / <span id="runTotal"></span></div>
+        <button id="playBtn" class="dt-play" type="button" aria-label="再听一遍">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6h2.5l3.5-3v10L5 10H2.5z"/><path d="M11 5.5a3.5 3.5 0 0 1 0 5"/><path d="M12.8 3.6a6 6 0 0 1 0 8.8"/></svg>
+        </button>
+        <div class="dt-replay dt-only-keys"><kbd class="dt-kbd">Tab</kbd>再听一遍</div>
+
+        <div id="cue" class="dt-cue"></div>
+        <div id="field" class="dt-field">
+          <input id="answer" class="dt-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-label="写出听到的词">
+          <span id="fieldMark" class="dt-field__mark" aria-hidden="true"></span>
+        </div>
+        <div id="keysAnswer" class="dt-keys dt-only-keys"><span class="dt-keys__tab"><kbd class="dt-kbd">Tab</kbd>重播</span><span><kbd class="dt-kbd">Enter</kbd>提交</span><span><kbd class="dt-kbd">Esc</kbd>退出</span></div>
+
+        <section id="feedback" class="dt-fb" aria-live="polite" hidden></section>
+      </div>
+    </main>
+  </div>
+
+  <!-- ==================== 一组听完的小结 ==================== -->
+  <div id="doneView" hidden>
+    <header class="ui-head dt-runhead">
+      <div class="ui-head__lead">
+        <a class="ui-icon-btn ui-icon-btn--back" href="/listening_review/dictation" data-home aria-label="回到填空听写"></a>
+        <div class="ui-head__main">
+          <div class="ui-head__crumb"><a href="/listening_review/dictation" data-home>填空听写</a><span class="sep">/</span><span>小结</span></div>
+          <h1 class="ui-head__title"><span id="doneTitle" class="lr-title-text"></span><span class="ui-head__meta">听写完成</span></h1>
+        </div>
+      </div>
+    </header>
+    <main class="lr-body">
+      <div class="dt-done">
+        <section class="dt-done__hero">
+          <div id="ring" class="dt-ring" role="img">
+            <svg viewBox="0 0 112 112" aria-hidden="true"><circle class="bg" cx="56" cy="56" r="48"/><circle id="ringFg" class="fg" cx="56" cy="56" r="48" stroke-dasharray="301.6" stroke-dashoffset="301.6"/></svg>
+            <div class="dt-ring__num"><b id="doneAcc"></b><span>正确率</span></div>
+          </div>
+          <div class="dt-done__facts">
+            <div class="ui-stat dt-fact-ok"><div class="ui-stat__num" id="doneOk"></div><div class="ui-stat__label">写对</div></div>
+            <div class="ui-stat" id="doneBadBox"><div class="ui-stat__num" id="doneBad"></div><div class="ui-stat__label">写错</div></div>
+            <div class="ui-stat"><div class="ui-stat__num" id="doneTime"></div><div class="ui-stat__label">用时</div></div>
+          </div>
+        </section>
+        <div class="dt-done__actions">
+          <button id="redoBtn" class="ui-btn ui-btn--primary" type="button"></button>
+          <button id="nextBtn" class="ui-btn" type="button"></button>
+          <a id="backBtn" class="ui-btn" href="/listening_review/dictation" data-home>回到列表</a>
+        </div>
+        <section id="wrongList" class="ui-card dt-wrong"></section>
+      </div>
+    </main>
+  </div>
+
+  <audio id="audio" preload="auto"></audio>
+
+<script>
+// ===================================================================
+//  状态
+// ===================================================================
+var ICON = {
+  speaker: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6h2.5l3.5-3v10L5 10H2.5z"/><path d="M11 5.5a3.5 3.5 0 0 1 0 5"/></svg>',
+  check: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5"/></svg>',
+  cross: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>'
+};
+var DIM_KEY = 'dictation-dim';
+var SET_KEY = 'dictation-set';
+var OK_PAUSE_MS = 650;
+
+var state = {
+  overview: null,
+  dim: localStorage.getItem(DIM_KEY) || 'part',
+  setByDim: (function () { try { return JSON.parse(localStorage.getItem(SET_KEY) || '{}') || {}; } catch (e) { return {}; } })(),
+  session: null,      // 正在听写的一轮
+  phase: 'idle',      // answering | sending | ok | wrong | done
+  replays: 0,
+  busy: false
+};
+
+var $ = function (id) { return document.getElementById(id); };
+var audio = $('audio');
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+function toast(msg, type) {
+  if (window.IELTSUI && IELTSUI.toast) IELTSUI.toast(msg, type || 'info'); else console.log(msg);
+}
+async function api(method, url, body) {
+  var opts = { method: method, headers: {} };
+  if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+  var data = {};
+  try {
+    var r = await fetch(url, opts);
+    try { data = await r.json(); } catch (e) { data = { error: '服务器没有正常回应（' + r.status + '）' }; }
+    if (!r.ok && !data.error) data.error = '请求失败（' + r.status + '）';
+  } catch (e) { data = { error: '网络断了，稍后再试' }; }
+  return data;
+}
+
+// ===================================================================
+//  视图：首页 / 听写 / 小结。地址栏 ?s=<轮次> 表示在听写或小结，刷新能回到原处
+// ===================================================================
+function show(view) {
+  ['homeView', 'runView', 'doneView'].forEach(function (id) { $(id).hidden = id !== view; });
+  // 窄屏听写和小结藏起全局导航（dictation.css）
+  document.body.classList.toggle('dt-focus', view !== 'homeView');
+  window.scrollTo(0, 0);
+}
+function setUrl(sid, replace) {
+  var url = sid ? '/listening_review/dictation?s=' + encodeURIComponent(sid) : '/listening_review/dictation';
+  if (location.pathname + location.search === url) return;
+  history[replace ? 'replaceState' : 'pushState']({ sid: sid || null }, '', url);
+}
+window.addEventListener('popstate', function () { route(); });
+document.addEventListener('click', function (e) {
+  var a = e.target.closest('[data-home]');
+  if (a) { e.preventDefault(); goHome(); }
+});
+
+async function route() {
+  var sid = new URLSearchParams(location.search).get('s');
+  if (!sid) { await loadHome(); return; }
+  var r = await api('GET', '/api/listening_dictation/session/' + encodeURIComponent(sid));
+  if (r.error) { toast(r.error, 'error'); setUrl(null, true); await loadHome(); return; }
+  openSession(r.session, true);
+}
+
+function goHome() {
+  audio.pause();
+  state.session = null;
+  state.phase = 'idle';
+  setUrl(null);
+  loadHome();
+}
+
+// ===================================================================
+//  首页
+// ===================================================================
+async function loadHome() {
+  show('homeView');
+  var r = await api('GET', '/api/listening_dictation/overview');
+  if (r.error) { toast(r.error, 'error'); return; }
+  state.overview = r;
+  renderHome();
+}
+
+function renderHome() {
+  var o = state.overview;
+  var empty = !o.dims || !o.dims.length;
+  $('emptyBox').hidden = !empty;
+  $('stats').hidden = empty;
+  if (empty) return;
+  var s = o.stats;
+  $('totalMeta').textContent = s.total + ' 词';
+  $('stDone').textContent = s.done;
+  $('stTotal').textContent = '/ ' + s.total;
+  $('stAcc').textContent = s.accuracy == null ? '—' : s.accuracy;
+  $('stAccUnit').hidden = s.accuracy == null;
+  $('stWrong').textContent = s.wrong_pool;
+  $('stToday').textContent = s.today;
+
+  var resume = o.resume;
+  $('resumeCard').hidden = !resume;
+  if (resume) {
+    $('resumeTitle').textContent = resume.title;
+    $('resumeBar').style.width = (resume.pos * 100 / resume.total) + '%';
+    $('resumeNum').textContent = resume.pos + ' / ' + resume.total;
+    $('resumeBtn').onclick = function () { startGroup(resume.group); };
+  }
+
+  if (!o.dims.some(function (d) { return d.id === state.dim; })) state.dim = o.dims[0].id;
+  $('dimSeg').innerHTML = o.dims.map(function (d) {
+    var on = d.id === state.dim;
+    return '<button class="ui-seg__btn' + (on ? ' is-on' : '') + '" type="button" role="tab" aria-selected="' + on + '" data-dim="' + d.id + '">' + esc(d.label) + '</button>';
+  }).join('');
+
+  var dim = o.dims.find(function (d) { return d.id === state.dim; });
+  var set = dim.sets.find(function (x) { return x.id === state.setByDim[dim.id]; }) || dim.sets[0];
+  var letters = dim.id === 'letter';
+  var chips = $('setChips');
+  chips.classList.toggle('dt-sets--letters', letters);
+  chips.innerHTML = dim.sets.map(function (x) {
+    var on = x.id === set.id;
+    var name = letters && x.label.length === 1 ? '<span class="dt-letter">' + esc(x.label) + '</span>' : esc(x.label);
+    return '<button class="ui-chip' + (on ? ' is-on' : '') + '" type="button" role="tab" aria-selected="' + on + '" data-set="' + x.id + '">' + name +
+      ' <span class="ui-chip__count">' + x.count + '</span></button>';
+  }).join('');
+  var onChip = chips.querySelector('.is-on');
+  if (onChip && chips.scrollWidth > chips.clientWidth) onChip.scrollIntoView({ block: 'nearest', inline: 'center' });
+
+  var heard = set.groups.reduce(function (n, g) { return n + g.done; }, 0);
+  $('setTitle').textContent = letters && set.label.length === 1 ? set.label + ' 开头' : set.label;
+  $('setMeta').textContent = set.count + ' 词' + (set.groups.length > 1 ? ' · ' + set.groups.length + ' 组' : '') + ' · 已听写 ' + heard;
+  $('groupGrid').innerHTML = set.groups.map(function (g) { return groupCard(g, set); }).join('');
+}
+
+// 整张卡片就是进度条：听写中浅蓝铺到当前进度；听完过就按最好的一轮画绿（对）+ 红（错）
+function tint(token, pct) { return 'color-mix(in srgb, var(' + token + ') ' + pct + '%, var(--w-surface))'; }
+function fill(stops) {
+  var at = 0, parts = stops.map(function (s) { var p = s[0] + ' ' + at + '% ' + (at + s[1]) + '%'; at += s[1]; return p; });
+  return 'linear-gradient(90deg, ' + parts.join(', ') + ', var(--w-surface) ' + at + '% 100%)';
+}
+
+function groupCard(g, set) {
+  var name = set.groups.length > 1 ? '第 ' + g.index + ' 组' : '全部';
+  var bg = '', right = '';
+  if (g.session) {
+    bg = fill([[tint('--w-big', 16), g.session.pos * 100 / g.session.total]]);
+    right = '<span class="dt-group__live">' + g.session.pos + ' / ' + g.session.total + '</span>';
+  } else if (g.best) {
+    var ok = g.best.right * 100 / g.best.total;
+    bg = fill([[tint('--w-ok', 20), ok], [tint('--w-err', 18), 100 - ok]]);
+    right = '<span><span class="dt-group__ok">对 ' + g.best.right + '</span><span class="dt-group__sep">·</span>' +
+      '<span class="dt-group__bad">错 ' + (g.best.total - g.best.right) + '</span></span>';
+  }
+  return '<button class="dt-group' + (g.session ? ' is-live' : '') + '" type="button" data-group="' + g.id + '"' +
+    (bg ? ' style="--dt-fill: ' + bg + '"' : '') + (!g.session && g.best ? ' data-restart="1"' : '') + '>' +
+    '<span class="dt-group__name">' + name + '</span>' +
+    '<span class="dt-group__range">' + esc(g.first) + '<i>→</i>' + esc(g.last) + '</span>' +
+    '<span class="dt-group__foot"><span>' + g.size + ' 词</span>' + right + '</span>' +
+    '</button>';
+}
+
+$('dimSeg').addEventListener('click', function (e) {
+  var b = e.target.closest('[data-dim]'); if (!b) return;
+  state.dim = b.dataset.dim; localStorage.setItem(DIM_KEY, state.dim); renderHome();
+});
+$('setChips').addEventListener('click', function (e) {
+  var b = e.target.closest('[data-set]'); if (!b) return;
+  state.setByDim[state.dim] = b.dataset.set; localStorage.setItem(SET_KEY, JSON.stringify(state.setByDim)); renderHome();
+});
+$('groupGrid').addEventListener('click', function (e) {
+  var b = e.target.closest('[data-group]'); if (!b) return;
+  startGroup(b.dataset.group, !!b.dataset.restart);
+});
+
+async function startGroup(group, restart) {
+  if (state.busy) return;
+  state.busy = true;
+  var r = await api('POST', '/api/listening_dictation/session', { group: group, restart: !!restart });
+  state.busy = false;
+  if (r.error) { toast(r.error, 'error'); return; }
+  setUrl(r.session.id);
+  openSession(r.session, false);
+}
+
+// ===================================================================
+//  听写
+// ===================================================================
+function openSession(session, fromUrl) {
+  state.session = session;
+  if (session.finished_at || session.pos >= session.total) { renderDone(); return; }
+  show('runView');
+  $('runTitle').textContent = session.title;
+  $('runMode').textContent = session.mode === 'redo' ? '错词重练' : '听写';
+  $('runTotal').textContent = session.total;
+  renderTally();
+  showWord(!fromUrl);
+}
+
+function current() { var s = state.session; return s.words[s.pos]; }
+
+function renderTally() {
+  var res = state.session.results;
+  var ok = res.filter(function (r) { return r.ok; }).length;
+  $('tallyOk').textContent = ok;
+  $('tallyBad').textContent = res.length - ok;
+  $('runTrack').style.width = (state.session.pos * 100 / state.session.total) + '%';
+}
+
+function showWord(autoplay) {
+  var s = state.session, w = current();
+  state.phase = 'answering';
+  state.replays = 0;
+  $('runPos').textContent = s.pos + 1;
+  // 特殊题型先给场景标签（邮编、金额、人名……，后端挑好的，不会是答案的翻译）；常规词不给
+  $('cue').innerHTML = w.cue ? '<span class="ui-tag ui-tag--accent">' + esc(w.cue) + '</span>' : '';
+  var field = $('field'), input = $('answer');
+  field.classList.remove('is-ok', 'is-bad', 'is-warn', 'is-shake');
+  $('fieldMark').innerHTML = '';
+  input.value = '';
+  input.readOnly = false;
+  $('feedback').hidden = true;
+  $('keysAnswer').hidden = false;
+  input.focus();
+  audio.src = w.audio;
+  if (autoplay !== false) play();
+  var next = s.words[s.pos + 1];
+  if (next) { var pre = new Audio(); pre.preload = 'auto'; pre.src = next.audio; }
+}
+
+function play(src) {
+  if (src) audio.src = src;
+  try { audio.currentTime = 0; } catch (e) { /* 还没加载出元数据 */ }
+  var p = audio.play();
+  if (p && p.catch) p.catch(function () { /* 浏览器拦住自动播放：点播放按钮或按 Tab 就能听 */ });
+}
+audio.addEventListener('play', function () { $('playBtn').classList.add('is-playing'); });
+['pause', 'ended', 'error'].forEach(function (ev) {
+  audio.addEventListener(ev, function () { $('playBtn').classList.remove('is-playing'); });
+});
+audio.addEventListener('error', function () { if (state.phase === 'answering') toast('这个词的音频没加载出来', 'error'); });
+
+function replay() {
+  if (!state.session || state.phase === 'done') return;
+  var s = state.session;
+  if (state.phase === 'answering') { state.replays += 1; play(); $('answer').focus(); return; }
+  var last = s.results[s.results.length - 1];
+  var w = last && s.words.find(function (x) { return x.key === last.key; });
+  if (w) play(w.audio);
+}
+$('playBtn').addEventListener('click', replay);
+
+$('answer').addEventListener('input', function () { $('field').classList.remove('is-warn'); });
+
+async function submit() {
+  var input = $('answer');
+  var text = input.value.trim();
+  if (!text) {
+    // 空着不提交、不算错：多半是误触。输入框晃一下，下划线变提醒色
+    var field = $('field');
+    field.classList.remove('is-shake'); void field.offsetWidth; field.classList.add('is-shake', 'is-warn');
+    return;
+  }
+  state.phase = 'sending';
+  input.readOnly = true;
+  var w = current();
+  var r = await api('POST', '/api/listening_dictation/session/' + state.session.id + '/answer',
+    { key: w.key, answer: text, replays: state.replays });
+  if (r.error) {
+    toast(r.error, 'error');
+    state.phase = 'answering'; input.readOnly = false; input.focus();
+    return;
+  }
+  var s = state.session;
+  s.results.push(r.result);
+  s.pos = r.pos;
+  if (r.finished) { s.finished_at = new Date().toISOString(); s.next_group = r.next_group; }
+  renderTally();
+  if (r.result.ok) {
+    state.phase = 'ok';
+    $('field').classList.add('is-ok');
+    $('fieldMark').innerHTML = ICON.check;
+    setTimeout(advance, OK_PAUSE_MS);
+  } else {
+    state.phase = 'wrong';
+    $('field').classList.add('is-bad');
+    $('fieldMark').innerHTML = ICON.cross;
+    renderFeedback(w, r.result);
+  }
+}
+
+function advance() {
+  var s = state.session;
+  if (!s || (state.phase !== 'ok' && state.phase !== 'wrong')) return;
+  if (s.pos >= s.total) { audio.pause(); renderDone(); return; }
+  showWord(true);
+}
+
+function hintHtml(hint) {
+  if (!hint || !hint.lines) return '';
+  var body = hint.lines.filter(function (l) { return l.length; }).map(function (line, i) {
+    return '<p>' + (i === 0 && hint.label ? '<b>' + esc(hint.label) + '</b>' : '') + line.map(function (seg) {
+      return seg.type === 'code' ? '<code>' + esc(seg.value) + '</code>' : esc(seg.value);
+    }).join('') + '</p>';
+  }).join('');
+  return '<div class="dt-fb__hint">' + body + '</div>';
+}
+
+function renderFeedback(w, result) {
+  var right = result.closest || w.accepted[0];
+  var d = diff(result.answer, right);
+  var also = w.accepted.filter(function (a) { return a !== right; });
+  var fb = $('feedback');
+  fb.innerHTML =
+    '<div class="dt-fb__rows">' +
+      '<span class="dt-fb__label">你写的</span><span class="dt-diff dt-diff--mine">' + d.mine + '</span><span></span>' +
+      '<span class="dt-fb__label">正确</span><span class="dt-diff">' + d.right + '</span>' +
+      '<button class="dt-mini-play" type="button" data-replay aria-label="再听一遍">' + ICON.speaker + '</button>' +
+    '</div>' +
+    (also.length ? '<div class="dt-fb__also">也可以写：' + also.map(function (a) { return '<span>' + esc(a) + '</span>'; }).join('、') + '</div>' : '') +
+    // 释义和上面的场景标签一样时不再重复
+    (w.gloss && w.gloss !== w.cue ? '<div class="dt-fb__gloss">' + esc(w.gloss) + '</div>' : '') +
+    hintHtml(w.hint) +
+    '<div class="dt-fb__foot"><button class="ui-btn ui-btn--primary ui-btn--md" type="button" data-next>下一个<kbd class="dt-kbd dt-kbd--on-big dt-only-keys">Enter</kbd></button></div>';
+  fb.hidden = false;
+  $('keysAnswer').hidden = true;
+  $('answer').focus();
+}
+
+$('feedback').addEventListener('click', function (e) {
+  if (e.target.closest('[data-next]')) { advance(); return; }
+  if (e.target.closest('[data-replay]')) replay();
+});
+
+document.addEventListener('keydown', function (e) {
+  if ($('runView').hidden || !state.session) return;
+  if (e.isComposing || e.keyCode === 229) return;   // 输入法正在选词
+  if (e.key === 'Tab') { e.preventDefault(); replay(); return; }
+  if (e.key === 'Escape') { e.preventDefault(); goHome(); return; }
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    if (state.phase === 'answering') submit();
+    else if (state.phase === 'wrong') advance();
+  }
+});
+$('runBack').addEventListener('click', goHome);
+
+// ===================================================================
+//  逐字母对比：按编辑距离对齐（不分大小写）
+// ===================================================================
+function diff(mine, right) {
+  var a = Array.from(mine), b = Array.from(right);
+  var la = a.map(function (c) { return c.toLowerCase(); }), lb = b.map(function (c) { return c.toLowerCase(); });
+  var n = a.length, m = b.length, dp = [], i, j;
+  for (i = 0; i <= n; i++) { dp.push(new Array(m + 1).fill(0)); dp[i][0] = i; }
+  for (j = 0; j <= m; j++) dp[0][j] = j;
+  for (i = 1; i <= n; i++) for (j = 1; j <= m; j++) {
+    dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (la[i - 1] === lb[j - 1] ? 0 : 1));
+  }
+  var ops = [];
+  i = n; j = m;
+  while (i > 0 || j > 0) {
+    if (i > 0 && j > 0 && dp[i][j] === dp[i - 1][j - 1] + (la[i - 1] === lb[j - 1] ? 0 : 1)) {
+      ops.push([la[i - 1] === lb[j - 1] ? 'same' : 'sub', a[i - 1], b[j - 1]]); i--; j--;
+    } else if (i > 0 && dp[i][j] === dp[i - 1][j] + 1) {
+      ops.push(['extra', a[i - 1], null]); i--;
+    } else {
+      ops.push(['miss', null, b[j - 1]]); j--;
+    }
+  }
+  ops.reverse();
+  var vis = function (c) { return c === ' ' ? '␣' : esc(c); };
+  var mineHtml = '', rightHtml = '';
+  ops.forEach(function (op) {
+    if (op[0] === 'same') { mineHtml += esc(op[1]); rightHtml += esc(op[2]); }
+    else if (op[0] === 'sub') { mineHtml += '<span class="bad">' + vis(op[1]) + '</span>'; rightHtml += '<span class="fix">' + vis(op[2]) + '</span>'; }
+    else if (op[0] === 'extra') { mineHtml += '<span class="extra">' + vis(op[1]) + '</span>'; }
+    else { mineHtml += '<span class="gap"></span>'; rightHtml += '<span class="fix">' + vis(op[2]) + '</span>'; }
+  });
+  return { mine: mineHtml, right: rightHtml };
+}
+
+// ===================================================================
+//  小结
+// ===================================================================
+function duration(start, end) {
+  var sec = Math.max(0, Math.round((new Date(end) - new Date(start)) / 1000));
+  if (!isFinite(sec)) sec = 0;
+  var m = Math.floor(sec / 60), s = sec % 60;
+  var long = m ? m + '<span class="ui-stat__unit">分</span>' + s + '<span class="ui-stat__unit">秒</span>' : s + '<span class="ui-stat__unit">秒</span>';
+  return '<span class="dt-time-long">' + long + '</span><span class="dt-time-short">' + m + ':' + String(s).padStart(2, '0') + '</span>';
+}
+
+function renderDone() {
+  var s = state.session;
+  state.phase = 'done';
+  show('doneView');
+  setUrl(s.id, true);
+  $('doneTitle').textContent = s.title;
+  var res = s.results;
+  var ok = res.filter(function (r) { return r.ok; }).length;
+  var bad = res.length - ok;
+  var acc = res.length ? Math.round(ok * 100 / res.length) : 0;
+  $('ring').setAttribute('aria-label', '正确率 ' + acc + '%');
+  $('ring').classList.toggle('is-perfect', bad === 0);
+  $('doneAcc').textContent = acc + '%';
+  $('doneOk').textContent = ok;
+  $('doneBad').textContent = bad;
+  $('doneBadBox').classList.toggle('is-low', bad > 0);
+  $('doneTime').innerHTML = duration(s.started_at, s.finished_at || new Date().toISOString());
+  $('ringFg').setAttribute('stroke-dashoffset', 301.6 * (1 - acc / 100));
+
+  // 主按钮：有错词就是「再听错词」，没有就是「下一组」，都没有就是「回到列表」
+  $('redoBtn').hidden = !bad;
+  $('redoBtn').textContent = '再听错词（' + bad + '）';
+  var next = s.next_group;
+  $('nextBtn').hidden = !next;
+  if (next) $('nextBtn').innerHTML = '<span>下一组<span class="dt-next-title">：' + esc(next.title) + '</span></span>';
+  $('nextBtn').className = 'ui-btn' + (!bad && next ? ' ui-btn--primary' : '');
+  $('backBtn').className = 'ui-btn' + (!bad && !next ? ' ui-btn--primary' : '');
+
+  var list = $('wrongList');
+  if (!bad) { list.innerHTML = '<p class="dt-perfect">这一组全对</p>'; return; }
+  var byKey = {};
+  s.words.forEach(function (w) { byKey[w.key] = w; });
+  list.innerHTML =
+    '<div class="dt-wrong__head"><span class="ui-card__title">写错的词</span><span class="lr-meta ui-num">' + bad + '</span></div>' +
+    '<div class="dt-wrong__row dt-wrong__cols"><span></span><span>正确写法</span><span>你写的</span><span>释义</span></div>' +
+    res.filter(function (r) { return !r.ok; }).map(function (r) {
+      var w = byKey[r.key] || { word: r.key, accepted: [r.key], gloss: '' };
+      var d = diff(r.answer, r.closest || w.accepted[0]);
+      return '<div class="dt-wrong__row">' +
+        '<button class="dt-mini-play" type="button" data-audio="' + esc(w.audio || '') + '" aria-label="听 ' + esc(w.word) + '">' + ICON.speaker + '</button>' +
+        '<span class="dt-diff dt-diff--sm dt-diff--right">' + d.right + '</span>' +
+        '<span class="dt-diff dt-diff--sm dt-diff--mine">' + d.mine + '</span>' +
+        '<span class="dt-wrong__gloss" title="' + esc(w.gloss) + '">' + esc(w.gloss) + '</span>' +
+      '</div>';
+    }).join('');
+}
+
+$('wrongList').addEventListener('click', function (e) {
+  var p = e.target.closest('[data-audio]');
+  if (p && p.dataset.audio) play(p.dataset.audio);
+});
+$('redoBtn').addEventListener('click', async function () {
+  var r = await api('POST', '/api/listening_dictation/session/' + state.session.id + '/redo');
+  if (r.error) { toast(r.error, 'error'); return; }
+  setUrl(r.session.id);
+  openSession(r.session, false);
+});
+$('nextBtn').addEventListener('click', function () {
+  var g = state.session && state.session.next_group;
+  if (g) startGroup(g.id);
+});
+
+// ===================================================================
+//  启动：先确认登录
+// ===================================================================
+(async function init() {
+  var tk = localStorage.getItem('authToken');
+  if (!tk) { location.href = '/login'; return; }
+  var d = null;
+  try {
+    var r = await fetch('/verify_token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: tk }) });
+    d = await r.json();
+  } catch (e) { d = null; }
+  if (d && d.valid === false) { localStorage.removeItem('authToken'); location.href = '/login'; return; }
+  await route();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,468 @@
+"""听力填空听写：一屏一个词，听音频写拼写。
+
+词表 listening_dictation/words.json 由 script/import_dictation_words.py 从原平台导出的 JSON 生成，所有人共用。
+每个用户一份记录 listening_dictation/{user}_records.json：
+- words[key].attempts：每次作答（时间、答案、对错、重播次数、来自哪里）。source 为 import 的是原平台导入的，
+  只给错词复习打底，不算进这里的进度和正确率。
+- sessions：一轮听写（一组 50 个词打乱顺序，答到第几个、每个的结果）；active[组] 指向这组没做完的那一轮。
+- best[组]：这组完整听完的各轮里对得最多的那一轮（right / total），首页卡片按它画绿红比例；错词重练不算。
+
+集合 = 按某个维度（Part / 首字母 / 题型）分出来的一类词；集合按字母顺序每 50 个词一组，最后一组是剩下的（74 个 → 50 + 24）。
+"""
+
+import math
+import os
+import random
+import re
+import threading
+import time
+import uuid
+from datetime import datetime
+
+from flask import Blueprint, jsonify, request, send_file
+
+from core import LISTENING_DICTATION_DIR, is_token_valid, load_tokens
+from utils.json_store import load_json, save_json_atomic
+from utils.cos_sign import hour_window, signed_get_url
+from utils.listening_grade import text_matches
+
+listening_dictation_bp = Blueprint('listening_dictation', __name__)
+
+GROUP_SIZE = 50
+KEEP_FINISHED_SESSIONS = 300
+_lock = threading.RLock()
+
+CATEGORY_LABELS = {
+    'regular': '常规词',
+    'temporal': '日期时间',
+    'numeric_value': '数字数量',
+    'name_spelling': '人名地名',
+    'identifier_string': '编号代码',
+}
+# 特殊题型在听之前先给场景标签（考试里空格前面就写着「邮编」「金额」）。数字、人名、编号三类原平台的中文释义
+# 本身就是标签；日期时间类的释义常常就是答案的翻译（四月、一世纪、30-40分钟），只有下面这几个算标签，其余显示「日期时间」。
+# 常规词不给提示，中文答完才显示。
+LABEL_GLOSS_CATEGORIES = {'numeric_value', 'name_spelling', 'identifier_string'}
+TEMPORAL_LABELS = {'日期', '时间', '年份', '月'}
+
+
+def _cue(word):
+    category, gloss = word['category'], word.get('gloss') or ''
+    if category in LABEL_GLOSS_CATEGORIES:
+        return gloss or CATEGORY_LABELS[category]
+    if category == 'temporal':
+        return gloss if gloss in TEMPORAL_LABELS else CATEGORY_LABELS[category]
+    return ''
+
+_words_cache = {'mtime': None, 'words': [], 'by_key': {}, 'dims': []}
+
+
+# ==================== 词表与分组 ====================
+
+def _words_path():
+    return os.path.join(LISTENING_DICTATION_DIR, 'words.json')
+
+
+def _split(keys):
+    """按字母顺序每 50 个一组，剩下的放最后一组：74 个 → 50 + 24，724 个 → 14 组 50 个 + 24。"""
+    return [keys[i:i + GROUP_SIZE] for i in range(0, len(keys), GROUP_SIZE)] or [[]]
+
+
+def _build_dims(words):
+    def sets_for(dim, values, pick, label):
+        out = []
+        for value in values:
+            keys = [w['key'] for w in words if pick(w, value)]
+            if not keys:
+                continue
+            set_id = f'{dim}-{value}'
+            out.append({
+                'id': set_id, 'label': label(value), 'count': len(keys),
+                'groups': [{'id': f'{set_id}:{i + 1}', 'index': i + 1, 'keys': g} for i, g in enumerate(_split(keys))],
+            })
+        return out
+
+    letters = [chr(c) for c in range(ord('A'), ord('Z') + 1)] + ['#']
+    return [
+        {'id': 'part', 'label': '按 Part',
+         'sets': sets_for('part', '1234', lambda w, v: v in w['parts'], lambda v: f'Part {v}')},
+        {'id': 'letter', 'label': '按字母',
+         'sets': sets_for('letter', letters, lambda w, v: w['letter'] == v, lambda v: '数字' if v == '#' else v)},
+        {'id': 'type', 'label': '按题型',
+         'sets': sets_for('type', list(CATEGORY_LABELS), lambda w, v: w['category'] == v, lambda v: CATEGORY_LABELS[v])},
+    ]
+
+
+def _catalog():
+    """词表按文件修改时间缓存；重新导入后自动换新。"""
+    path = _words_path()
+    mtime = (path, os.path.getmtime(path)) if os.path.exists(path) else None
+    with _lock:
+        if _words_cache['mtime'] != mtime:
+            words = (load_json(path, {}) or {}).get('words', []) if mtime else []
+            groups = {}
+            dims = _build_dims(words)
+            for dim in dims:
+                for s in dim['sets']:
+                    for g in s['groups']:
+                        groups[g['id']] = {'set': s, 'group': g}
+            _words_cache.update(mtime=mtime, words=words, by_key={w['key']: w for w in words}, dims=dims, groups=groups)
+        return _words_cache
+
+
+# ==================== 音频 ====================
+# 三个来源，按 .env 的 DICTATION_AUDIO_SOURCE 选（cos / local / origin）；留空就自动挑：
+# 桶里有这个文件且配了密钥 → COS 签名链接；本机缓存里有 → 本站接口；都没有 → 原平台链接。
+# audio_manifest.json（下载脚本写）：原平台地址 → 内容 sha256；audio_cos.json（上传脚本写）：桶里已有的 sha256。
+AUDIO_NAME = re.compile(r'^[0-9a-f]{64}\.mp3$')
+_audio_cache = {}
+
+
+def _cached_json(name):
+    path = os.path.join(LISTENING_DICTATION_DIR, name)
+    stamp = (path, os.path.getmtime(path)) if os.path.exists(path) else None
+    hit = _audio_cache.get(name)
+    if not hit or hit[0] != stamp:
+        hit = (stamp, load_json(path, {}) if stamp else {})
+        _audio_cache[name] = hit
+    return hit[1]
+
+
+def _cos_settings():
+    names = ('COS_SECRET_ID', 'COS_SECRET_KEY', 'COS_REGION', 'COS_BUCKET')
+    values = [(os.getenv(n) or '').strip() for n in names]
+    return values if all(values) else None
+
+
+def _audio_url(word, now=None):
+    src = word.get('audio_src')
+    sha = (_cached_json('audio_manifest.json').get(src) or {}).get('sha256')
+    if not sha:
+        return src
+    mode = (os.getenv('DICTATION_AUDIO_SOURCE') or '').strip().lower()
+    if mode in ('', 'cos'):
+        cos = _cos_settings()
+        uploaded = _cached_json('audio_cos.json')
+        if cos and uploaded.get('bucket') == cos[3] and sha in set(uploaded.get('uploaded') or []):
+            start, end = hour_window(now or time.time())
+            return signed_get_url(cos[3], cos[2], cos[0], cos[1], (uploaded.get('prefix') or 'dictation/audio/') + sha + '.mp3', start, end)
+    if mode in ('', 'cos', 'local') and os.path.exists(os.path.join(LISTENING_DICTATION_DIR, 'audio', sha + '.mp3')):
+        return f'/api/listening_dictation/audio/{sha}.mp3'
+    return src
+
+
+def _word_payload(word):
+    return {
+        'key': word['key'],
+        'word': word['word'],
+        'accepted': word['accepted'],
+        'gloss': word['gloss'],
+        'hint': word.get('hint'),
+        'category': word['category'],
+        'category_label': CATEGORY_LABELS.get(word['category'], ''),
+        'cue': _cue(word),
+        'parts': word['parts'],
+        'audio': _audio_url(word),
+    }
+
+
+# ==================== 用户记录 ====================
+
+def _username():
+    token = request.headers.get('Authorization', '').replace('Bearer ', '').strip()
+    if not token or not is_token_valid(token):
+        return None
+    return load_tokens().get(token, {}).get('username')
+
+
+def _records_path(username):
+    return os.path.join(LISTENING_DICTATION_DIR, f'{username}_records.json')
+
+
+def _load(username):
+    records = load_json(_records_path(username), {}) or {}
+    records.setdefault('words', {})
+    records.setdefault('sessions', {})
+    records.setdefault('active', {})
+    records.setdefault('best', {})
+    return records
+
+
+def _save(username, records):
+    finished = sorted((s for s in records['sessions'].values() if s.get('finished_at')),
+                      key=lambda s: s['finished_at'])
+    for s in finished[:-KEEP_FINISHED_SESSIONS]:
+        records['sessions'].pop(s['id'], None)
+    save_json_atomic(_records_path(username), records)
+
+
+def _latest_any(records, key):
+    attempts = records['words'].get(key, {}).get('attempts', [])
+    return attempts[-1] if attempts else None
+
+
+def _levenshtein(a, b):
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+
+def _closest(answer, accepted):
+    """答错时拿来逐字母对比的那个标准写法：和你写的最像的一个。"""
+    low = answer.strip().lower()
+    return min(accepted, key=lambda a: _levenshtein(low, a.lower()))
+
+
+def _now():
+    return datetime.now().isoformat(timespec='seconds')
+
+
+def _session_view(session, catalog):
+    words = [_word_payload(catalog['by_key'][k]) for k in session['keys'] if k in catalog['by_key']]
+    return {
+        'id': session['id'],
+        'group': session['group'],
+        'title': session['title'],
+        'mode': session['mode'],
+        'pos': session['pos'],
+        'total': len(session['keys']),
+        'results': session['results'],
+        'started_at': session['started_at'],
+        'finished_at': session.get('finished_at'),
+        'next_group': session.get('next_group'),
+        'words': words,
+    }
+
+
+def _group_title(entry):
+    s, g = entry['set'], entry['group']
+    return s['label'] if len(s['groups']) == 1 else f"{s['label']} · 第 {g['index']} 组"
+
+
+# ==================== 页面 ====================
+
+@listening_dictation_bp.route('/listening_review/dictation')
+def dictation_page():
+    return send_file('templates/listening_dictation.html')
+
+
+@listening_dictation_bp.route('/api/listening_dictation/audio/<name>')
+def serve_audio(name):
+    """本机缓存的听写音频（没配 COS 时用）。只读、文件名就是内容的 sha256，和别的音频接口一样不要求登录。"""
+    if not AUDIO_NAME.match(name):
+        return jsonify({'error': '没有这个音频'}), 404
+    path = os.path.join(LISTENING_DICTATION_DIR, 'audio', name)
+    if not os.path.exists(path):
+        return jsonify({'error': '没有这个音频'}), 404
+    return send_file(os.path.abspath(path), mimetype='audio/mpeg', conditional=True, max_age=31536000)
+
+
+# ==================== 接口 ====================
+
+@listening_dictation_bp.route('/api/listening_dictation/overview', methods=['GET'])
+def overview():
+    username = _username()
+    if not username:
+        return jsonify({'error': '未登录或token无效'}), 401
+    catalog = _catalog()
+    if not catalog['words']:
+        return jsonify({'success': True, 'empty': True, 'dims': [], 'stats': {}})
+
+    with _lock:
+        records = _load(username)
+    latest_own = {}
+    today = datetime.now().date().isoformat()
+    today_count = 0
+    for key, entry in records['words'].items():
+        own = [a for a in entry.get('attempts', []) if a.get('source') != 'import']
+        if own:
+            latest_own[key] = own[-1]['ok']
+            today_count += sum(1 for a in own if str(a.get('at', '')).startswith(today))
+    wrong_pool = sum(1 for key in records['words'] if key in catalog['by_key']
+                     and (_latest_any(records, key) or {}).get('ok') is False)
+
+    dims = []
+    for dim in catalog['dims']:
+        sets = []
+        for s in dim['sets']:
+            groups = []
+            for g in s['groups']:
+                keys = g['keys']
+                done = sum(1 for k in keys if k in latest_own)
+                right = sum(1 for k in keys if latest_own.get(k))
+                sid = records['active'].get(g['id'])
+                active = records['sessions'].get(sid) if sid else None
+                groups.append({
+                    'id': g['id'], 'index': g['index'], 'size': len(keys),
+                    'first': catalog['by_key'][keys[0]]['word'], 'last': catalog['by_key'][keys[-1]]['word'],
+                    'done': done, 'right': right,
+                    'best': records['best'].get(g['id']),
+                    'session': {'pos': active['pos'], 'total': len(active['keys'])} if active else None,
+                })
+            sets.append({'id': s['id'], 'label': s['label'], 'count': s['count'],
+                         'done': sum(g['done'] for g in groups), 'groups': groups})
+        dims.append({'id': dim['id'], 'label': dim['label'], 'sets': sets})
+
+    resume = None
+    live = [records['sessions'][sid] for sid in records['active'].values() if sid in records['sessions']]
+    if live:
+        last = max(live, key=lambda s: s.get('updated_at') or s['started_at'])
+        resume = {'group': last['group'], 'title': last['title'], 'pos': last['pos'], 'total': len(last['keys'])}
+
+    done_total = len([k for k in latest_own if k in catalog['by_key']])
+    right_total = sum(1 for k, ok in latest_own.items() if ok and k in catalog['by_key'])
+    return jsonify({
+        'success': True,
+        'dims': dims,
+        'resume': resume,
+        'stats': {
+            'total': len(catalog['words']),
+            'done': done_total,
+            'accuracy': round(right_total * 100 / done_total) if done_total else None,
+            'wrong_pool': wrong_pool,
+            'today': today_count,
+        },
+    })
+
+
+@listening_dictation_bp.route('/api/listening_dictation/session', methods=['POST'])
+def start_session():
+    """开始（或继续）某一组。这组有没做完的一轮就接着做；restart 为真时丢掉它重新开始。"""
+    username = _username()
+    if not username:
+        return jsonify({'error': '未登录或token无效'}), 401
+    body = request.get_json(silent=True) or {}
+    catalog = _catalog()
+    entry = catalog['groups'].get(str(body.get('group') or ''))
+    if not entry:
+        return jsonify({'error': '没有这一组'}), 404
+
+    with _lock:
+        records = _load(username)
+        group_id = entry['group']['id']
+        sid = records['active'].get(group_id)
+        session = records['sessions'].get(sid) if sid else None
+        if session and body.get('restart'):
+            records['sessions'].pop(sid, None)
+            records['active'].pop(group_id, None)
+            session = None
+        if not session:
+            keys = list(entry['group']['keys'])
+            random.shuffle(keys)
+            session = {
+                'id': uuid.uuid4().hex[:12], 'group': group_id, 'title': _group_title(entry), 'mode': 'first',
+                'keys': keys, 'pos': 0, 'results': [], 'started_at': _now(), 'updated_at': _now(),
+            }
+            records['sessions'][session['id']] = session
+            records['active'][group_id] = session['id']
+            _save(username, records)
+    return jsonify({'success': True, 'session': _session_view(session, catalog)})
+
+
+@listening_dictation_bp.route('/api/listening_dictation/session/<sid>/redo', methods=['POST'])
+def redo_wrong(sid):
+    """把这一轮答错的词再听一遍：新开一轮，只有错词，打乱顺序。"""
+    username = _username()
+    if not username:
+        return jsonify({'error': '未登录或token无效'}), 401
+    catalog = _catalog()
+    with _lock:
+        records = _load(username)
+        src = records['sessions'].get(sid)
+        if not src:
+            return jsonify({'error': '这一轮记录不在了'}), 404
+        keys = list(dict.fromkeys(r['key'] for r in src['results'] if not r['ok']))
+        if not keys:
+            return jsonify({'error': '这一轮没有错词'}), 400
+        random.shuffle(keys)
+        session = {
+            'id': uuid.uuid4().hex[:12], 'group': src['group'], 'title': src['title'] + ' · 错词', 'mode': 'redo',
+            'keys': keys, 'pos': 0, 'results': [], 'started_at': _now(), 'updated_at': _now(),
+            'next_group': src.get('next_group'),
+        }
+        records['sessions'][session['id']] = session
+        _save(username, records)
+    return jsonify({'success': True, 'session': _session_view(session, catalog)})
+
+
+@listening_dictation_bp.route('/api/listening_dictation/session/<sid>/answer', methods=['POST'])
+def answer(sid):
+    username = _username()
+    if not username:
+        return jsonify({'error': '未登录或token无效'}), 401
+    body = request.get_json(silent=True) or {}
+    text = str(body.get('answer') or '')[:200]
+    if not text.strip():
+        return jsonify({'error': '还没写答案'}), 400
+    try:
+        replays = max(0, min(int(body.get('replays') or 0), 99))
+    except (TypeError, ValueError):
+        replays = 0
+    catalog = _catalog()
+
+    with _lock:
+        records = _load(username)
+        session = records['sessions'].get(sid)
+        if not session:
+            return jsonify({'error': '这一轮记录不在了'}), 404
+        if session.get('finished_at') or session['pos'] >= len(session['keys']):
+            return jsonify({'error': '这一轮已经做完了'}), 409
+        key = session['keys'][session['pos']]
+        if body.get('key') != key:
+            return jsonify({'error': '题目对不上，刷新一下页面'}), 409
+        word = catalog['by_key'].get(key)
+        if not word:
+            return jsonify({'error': '词表里没有这个词了'}), 409
+
+        ok = text_matches(text, '|'.join(word['accepted']))
+        result = {'key': key, 'answer': text, 'ok': ok, 'replays': replays}
+        if not ok:
+            result['closest'] = _closest(text, word['accepted'])
+        session['results'].append(result)
+        session['pos'] += 1
+        session['updated_at'] = _now()
+        records['words'].setdefault(key, {'attempts': []})['attempts'].append({
+            'at': _now(), 'answer': text, 'ok': ok, 'replays': replays,
+            'source': 'self', 'mode': session['mode'], 'session': sid,
+        })
+        if session['pos'] >= len(session['keys']):
+            session['finished_at'] = _now()
+            if records['active'].get(session['group']) == sid:
+                records['active'].pop(session['group'], None)
+            session['next_group'] = session.get('next_group') or _next_group(catalog, session['group'])
+            if session['mode'] == 'first':
+                right = sum(1 for r in session['results'] if r['ok'])
+                best = records['best'].get(session['group'])
+                if not best or right > best['right']:
+                    records['best'][session['group']] = {'right': right, 'total': len(session['keys']), 'at': _now()}
+        _save(username, records)
+    return jsonify({'success': True, 'result': result, 'pos': session['pos'],
+                    'finished': bool(session.get('finished_at')), 'next_group': session.get('next_group')})
+
+
+def _next_group(catalog, group_id):
+    entry = catalog['groups'].get(group_id)
+    if not entry:
+        return None
+    groups = entry['set']['groups']
+    i = entry['group']['index']
+    if i < len(groups):
+        nxt = groups[i]
+        return {'id': nxt['id'], 'title': _group_title({'set': entry['set'], 'group': nxt})}
+    return None
+
+
+@listening_dictation_bp.route('/api/listening_dictation/session/<sid>', methods=['GET'])
+def get_session(sid):
+    username = _username()
+    if not username:
+        return jsonify({'error': '未登录或token无效'}), 401
+    with _lock:
+        session = _load(username)['sessions'].get(sid)
+    if not session:
+        return jsonify({'error': '这一轮记录不在了'}), 404
+    return jsonify({'success': True, 'session': _session_view(session, _catalog())})

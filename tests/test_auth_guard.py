@@ -26,14 +26,14 @@ PATH_CONSTANTS = [
     "STUDY_TECHNIQUES_DIR", "STUDY_TECHNIQUES_DATA_DIR", "STUDY_TECHNIQUES_AUDIO_DIR",
     "AUDIO_TRANSCRIPTION_DIR", "USER_DATA_DIR",
     "WRITING_CORRECTION_DIR", "WRITING_DATA_DIR", "WRITING_MD_FILE", "WRITING_SMALL_MD_FILE",
-    "WRITING_TEMPLATE_FILE", "WRITING_IMAGES_DIR", "WRITING_CHAT_DIR", "LISTENING_REVIEW_DIR",
+    "WRITING_TEMPLATE_FILE", "WRITING_IMAGES_DIR", "WRITING_CHAT_DIR", "LISTENING_REVIEW_DIR", "LISTENING_DICTATION_DIR",
 ]
 
 ROUTER_MODULES = [
     "routers.auth", "routers.speaking", "routers.speaking_playlist", "routers.reading",
     "routers.intensive_reading", "routers.community", "routers.vocabulary",
     "routers.study_tips", "routers.asr_transcription", "routers.writing_logic",
-    "routers.listening_review", "routers.learning",
+    "routers.listening_review", "routers.listening_dictation", "routers.learning",
 ]
 
 
@@ -137,7 +137,7 @@ class LoginGuardTest(AppTestBase):
     def test_pages_login_and_verify_stay_public(self):
         page_endpoints = [e for e in self.app_module.PUBLIC_ENDPOINTS
                           if e.endswith(("_page", ".index", ".vocab_summary"))]
-        self.assertEqual(len(page_endpoints), 15)
+        self.assertEqual(len(page_endpoints), 16)
         for rule in self.app.url_map.iter_rules():
             if rule.endpoint in page_endpoints:
                 response = self.client.get(rule.rule)
