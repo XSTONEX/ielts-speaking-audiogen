@@ -169,7 +169,8 @@ var ICON = {
 };
 var DIM_KEY = 'dictation-dim';
 var SET_KEY = 'dictation-set';
-var OK_PAUSE_MS = 650;
+var OK_PAUSE_MS = 650;        // 答对后自动跳下一个前停多久
+var OK_GLOSS_PAUSE_MS = 1200; // 答对且要显示中文释义时停久一点，读得完；回车或点一下可以提前跳
 var SFX_KEY = 'dictation-sfx';
 
 // ===================================================================
@@ -310,6 +311,7 @@ async function route() {
 function goHome() {
   audio.pause();
   Sfx.stop();
+  clearTimeout(state.okTimer);
   state.session = null;
   state.phase = 'idle';
   setUrl(null);
@@ -560,7 +562,15 @@ async function submit() {
     state.phase = 'ok';
     $('field').classList.add('is-ok');
     $('fieldMark').innerHTML = ICON.check;
-    setTimeout(advance, OK_PAUSE_MS);
+    // 答对也给中文释义（和场景标签一样的就不重复），停一会儿再跳
+    var gloss = w.gloss && w.gloss !== w.cue;
+    if (gloss) {
+      $('feedback').innerHTML = '<div class="dt-fb__gloss">' + esc(w.gloss) + '</div>';
+      $('feedback').hidden = false;
+      $('keysAnswer').hidden = true;
+    }
+    clearTimeout(state.okTimer);
+    state.okTimer = setTimeout(advance, gloss ? OK_GLOSS_PAUSE_MS : OK_PAUSE_MS);
   } else {
     state.phase = 'wrong';
     $('field').classList.add('is-bad');
@@ -572,6 +582,7 @@ async function submit() {
 function advance() {
   var s = state.session;
   if (!s || (state.phase !== 'ok' && state.phase !== 'wrong')) return;
+  clearTimeout(state.okTimer);
   if (s.pos >= s.total) { audio.pause(); renderDone(); return; }
   showWord(true);
 }
@@ -610,7 +621,7 @@ function renderFeedback(w, result) {
 
 // 答错后点页头以下任意处（播放按钮除外）进入下一个：手机上答错时键盘会收起，没有回车可按
 $('runView').addEventListener('click', function (e) {
-  if (state.phase === 'wrong' && !e.target.closest('#playBtn, .dt-runhead')) advance();
+  if ((state.phase === 'wrong' || state.phase === 'ok') && !e.target.closest('#playBtn, .dt-runhead')) advance();
 });
 
 document.addEventListener('keydown', function (e) {
@@ -621,7 +632,7 @@ document.addEventListener('keydown', function (e) {
   if (e.key === 'Enter') {
     e.preventDefault();
     if (state.phase === 'answering') submit();
-    else if (state.phase === 'wrong') advance();
+    else if (state.phase === 'wrong' || state.phase === 'ok') advance();   // 答对时回车不用等，直接跳
   }
 });
 $('runBack').addEventListener('click', goHome);
