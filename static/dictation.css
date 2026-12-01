@@ -120,25 +120,40 @@ html[data-theme="dark"] .dt-kbd--on-big { border-color: rgba(0, 0, 0, .3); }
 .dt-cue { min-height: 30px; margin-top: 26px; display: flex; align-items: center; justify-content: center; }
 
 .dt-field { position: relative; width: 100%; max-width: 640px; margin-top: 6px; }
+/* 下划线、字色、光标色按状态只改这三个变量，真正落到属性上的是下面 #runView .dt-input 那条 */
 .dt-input {
+  --dt-line: var(--w-line-strong);
+  --dt-ink: var(--w-ink);
+  --dt-caret: auto;
   width: 100%; height: 84px; padding: 0 48px;
-  border: none !important; border-bottom: 2px solid var(--w-line-strong) !important; border-radius: 0;
-  background: transparent !important; color: var(--w-ink);
+  border: none !important; border-bottom: 2px solid !important; border-radius: 0;
   font-family: var(--font-en) !important; font-size: var(--dt-fs-answer); text-align: center; letter-spacing: .5px;
-  outline: none; box-shadow: none !important; transition: border-color .15s;
+  outline: none; transition: border-color .15s;
 }
 .dt-input::placeholder { color: transparent; }
-.dt-input:focus { border-bottom-color: var(--w-big) !important; }
-.dt-field.is-warn .dt-input { border-bottom-color: var(--w-warn) !important; }
-.dt-field.is-ok .dt-input { border-bottom-color: var(--w-ok) !important; color: var(--w-ok); }
-.dt-field.is-bad .dt-input { border-bottom-color: var(--w-err) !important; color: transparent; }
+.dt-input:focus { --dt-line: var(--w-big); }
+.dt-field.is-warn .dt-input { --dt-line: var(--w-warn); }
+.dt-field.is-ok .dt-input { --dt-line: var(--w-ok); --dt-ink: var(--w-ok); }
+.dt-field.is-bad .dt-input { --dt-line: var(--w-err); --dt-ink: transparent; --dt-caret: transparent; }
+/* 暗色下 theme.css / plain.css 给所有输入框写了底色、字色、光标色、四边描边色和聚焦光圈
+   （特异度最高到 0,6,3，描边色和光圈还带 !important）。不压回来，暗色下这里会多出一圈框，
+   答错时本该隐去的原字也会露出来，和标了错处的那行叠在一起。#runView 的特异度盖得过它们 */
+#runView .dt-input {
+  background: transparent !important;
+  border-color: var(--dt-line) !important;
+  box-shadow: none !important;
+  color: var(--dt-ink) !important;
+  caret-color: var(--dt-caret) !important;
+}
 /* 答错时：输入框里的字换成标了错处的同一行（字号、位置不变） */
 .dt-field__mine {
   position: absolute; left: 0; right: 0; top: 0; height: 84px; padding: 0 48px;
   display: none; align-items: center; justify-content: center;
   white-space: nowrap; overflow: hidden; pointer-events: none;
-  font-size: var(--dt-fs-answer); color: var(--w-ink2);
+  color: var(--w-ink2);
 }
+/* 它也带 .dt-diff，那条在后面、会把字号换成 40px（正确拼写那行的字号），这里提高特异度用回输入框的字号 */
+.dt-field .dt-field__mine { font-size: var(--dt-fs-answer); }
 .dt-field.is-bad .dt-field__mine { display: flex; }
 .dt-field__mark {
   position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
