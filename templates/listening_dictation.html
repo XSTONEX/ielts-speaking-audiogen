@@ -32,7 +32,7 @@
   <link rel="stylesheet" href="/static/theme.css?v=20261103a">
   <link rel="stylesheet" href="/static/plain.css?v=20261103a">
   <link rel="stylesheet" href="/static/listening.css?v=20261108c">
-  <link rel="stylesheet" href="/static/dictation.css?v=20261201g">
+  <link rel="stylesheet" href="/static/dictation.css?v=20261201h">
   <script src="/static/theme.js?v=20261103a"></script>
   <script src="/static/api-client.js?v=20260919" defer></script>
   <script src="/static/auth.js?v=20260927" defer></script>
@@ -471,17 +471,25 @@ function renderHome() {
   var letters = dim.id === 'letter';
   var chips = $('setChips');
   chips.classList.toggle('dt-sets--letters', letters);
-  chips.innerHTML = dim.sets.map(function (x, i) {
+  function chip(x) {
     var on = x.id === set.id;
-    var single = x.label.length === 1;
-    var name = letters && single ? '<span class="dt-letter">' + esc(x.label) + '</span>' : esc(x.label);
-    // 按字母：Z 后面是字符串 / 拼写 / 数值 / 时间四类，中间隔一条竖线
-    var sep = letters && !single && i > 0 && dim.sets[i - 1].label.length === 1 ? '<span class="dt-sets__sep" aria-hidden="true"></span>' : '';
+    var name = letters && x.label.length === 1 ? '<span class="dt-letter">' + esc(x.label) + '</span>' : esc(x.label);
     var bg = setFill(x, on);
-    return sep + '<button class="ui-chip' + (on ? ' is-on' : '') + '" type="button" role="tab" aria-selected="' + on + '" data-set="' + x.id + '"' +
-      (bg ? ' style="background: ' + bg + '"' : '') + '>' + name +
+    var style = (bg ? 'background: ' + bg + ';' : '') + (letters && x.label.length === 1 ? ' --dt-w: ' + letterWeight(x) + ';' : '');
+    return '<button class="ui-chip' + (on ? ' is-on' : '') + '" type="button" role="tab" aria-selected="' + on + '" data-set="' + x.id + '"' +
+      (style ? ' style="' + style + '"' : '') + '>' + name +
       ' <span class="ui-chip__count">' + x.count + '</span></button>';
-  }).join('');
+  }
+  if (letters) {
+    // 按字母：A–Z 按词数定宽、按词数均分成几行铺满；Z 后面是字符串 / 拼写 / 数值 / 时间四类，中间隔一条竖线
+    var singles = dim.sets.filter(function (x) { return x.label.length === 1; });
+    var rest = dim.sets.filter(function (x) { return x.label.length !== 1; });
+    chips.innerHTML = splitLetterRows(singles, chips.clientWidth).map(function (row) {
+      return '<div class="dt-sets__row">' + row.map(chip).join('') + '</div>';
+    }).join('') + (rest.length ? '<span class="dt-sets__sep" aria-hidden="true"></span>' + rest.map(chip).join('') : '');
+  } else {
+    chips.innerHTML = dim.sets.map(chip).join('');
+  }
   var onChip = chips.querySelector('.is-on');
   if (onChip && chips.scrollWidth > chips.clientWidth) onChip.scrollIntoView({ block: 'nearest', inline: 'center' });
 
@@ -489,6 +497,28 @@ function renderHome() {
   $('setTitle').textContent = letters && set.label.length === 1 ? set.label + ' 开头' : set.label;
   $('setMeta').textContent = set.count + ' 词' + (set.groups.length > 1 ? ' · ' + set.groups.length + ' 组' : '') + ' · 已听写 ' + heard;
   $('groupGrid').innerHTML = set.groups.map(function (g) { return groupCard(g, set); }).join('');
+}
+
+// 按字母的字母块：宽度跟词数走。权重 = 词数 + 底数（让 Y 2、Q 5 这种小块也放得下字），
+// 先按「每个权重单位至少 LETTER_PX 像素」估出要几行，再顺着字母顺序把权重均分到各行，每行用 flex-grow 按权重铺满。
+var LETTER_BASE = 20, LETTER_PX = 1.15, LETTER_MIN = 58, LETTER_GAP = 8;
+var narrowMQ = window.matchMedia('(max-width: 820px)');
+function letterWeight(x) { return x.count + LETTER_BASE; }
+function splitLetterRows(sets, width) {
+  if (!sets.length) return [];
+  if (narrowMQ.matches) return [sets];   // 窄屏单行左右滑
+  width = width || 1100;
+  var need = sets.reduce(function (n, x) { return n + Math.max(LETTER_MIN, letterWeight(x) * LETTER_PX) + LETTER_GAP; }, -LETTER_GAP);
+  var rows = Math.min(sets.length, Math.max(1, Math.ceil(need / width)));
+  var total = sets.reduce(function (n, x) { return n + letterWeight(x); }, 0);
+  var out = [[]], acc = 0;
+  sets.forEach(function (x, i) {
+    var w = letterWeight(x), line = total * out.length / rows;
+    // 这一块放进当前行会越过均分线时，看放进去还是挪到下一行离均分线更近
+    if (out.length < rows && out[out.length - 1].length && acc + w - line > line - acc) out.push([]);
+    out[out.length - 1].push(x); acc += w;
+  });
+  return out;
 }
 
 // 整张卡片就是进度条：听写中浅蓝铺到当前进度；听完过就按最好的一轮画绿（对）+ 红（错）
@@ -538,6 +568,12 @@ function groupCard(g, set) {
 $('dimSeg').addEventListener('click', function (e) {
   var b = e.target.closest('[data-dim]'); if (!b) return;
   state.dim = b.dataset.dim; localStorage.setItem(DIM_KEY, state.dim); renderHome();
+});
+// 宽度变了行数可能要变：只重画字母块那一排
+var chipResizeT;
+window.addEventListener('resize', function () {
+  clearTimeout(chipResizeT);
+  chipResizeT = setTimeout(function () { if (state.overview && state.dim === 'letter' && !$('homeView').hidden) renderHome(); }, 120);
 });
 $('setChips').addEventListener('click', function (e) {
   var b = e.target.closest('[data-set]'); if (!b) return;

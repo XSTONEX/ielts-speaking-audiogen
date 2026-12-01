@@ -35,6 +35,9 @@ html[data-theme="dark"] .dt-kbd--on-big { border-color: rgba(0, 0, 0, .3); }
 .dt-sets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
 .dt-sets .ui-chip { justify-content: center; }
 .dt-sets--letters .ui-chip { min-width: 58px; padding: 0 12px; }
+/* 字母块：每行铺满，宽度按 --dt-w（词数 + 底数）分；行怎么分由页面脚本按词数均分 */
+.dt-sets__row { display: flex; gap: 8px; flex-basis: 100%; min-width: 0; }
+.dt-sets__row .ui-chip { flex: var(--dt-w, 1) 1 0; min-width: 58px; padding: 0 10px; }
 .dt-sets--letters .ui-chip .dt-letter { font-family: var(--font-en); }
 /* 宽屏：四类另起一行；窄屏单行滑动时是一条竖线（见下面 ≤820px） */
 .dt-sets__sep { flex-basis: 100%; height: 0; }
@@ -241,6 +244,8 @@ html[data-theme="dark"] .dt-kbd--on-big { border-color: rgba(0, 0, 0, .3); }
   .dt-sets { flex-wrap: nowrap; overflow-x: auto; margin-left: calc(-1 * var(--gutter)); margin-right: calc(-1 * var(--gutter)); padding: 0 var(--gutter) 4px var(--gutter); scrollbar-width: none; }
   .dt-sets::-webkit-scrollbar { display: none; }
   .dt-sets .ui-chip { flex-shrink: 0; height: 36px; }
+  .dt-sets__row { display: contents; }
+  .dt-sets__row .ui-chip { flex: 0 0 auto; }
   .dt-sets__sep { flex-basis: auto; width: 1px; height: 18px; align-self: center; margin: 0 4px; background: var(--w-line-strong); flex-shrink: 0; }
 }
 
