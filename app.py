@@ -63,7 +63,7 @@ PUBLIC_ENDPOINTS = frozenset({
     'study_tips.study_techniques_page', 'asr.audio_transcription_page',
     'writing.writing_practice_page',
     'listening_review.listening_review_page', 'listening_review.listening_notes_page',
-    'listening_dictation.dictation_page',
+    'listening_dictation.dictation_page', 'listening_dictation.review_page',
     # 登录流程本身
     'auth.user_login', 'auth.verify_token',
     # 只读的媒体文件：<audio>/<img>/下载链接/新窗口打开都发不了 Authorization 头。

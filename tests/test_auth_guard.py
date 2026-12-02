@@ -137,7 +137,7 @@ class LoginGuardTest(AppTestBase):
     def test_pages_login_and_verify_stay_public(self):
         page_endpoints = [e for e in self.app_module.PUBLIC_ENDPOINTS
                           if e.endswith(("_page", ".index", ".vocab_summary"))]
-        self.assertEqual(len(page_endpoints), 16)
+        self.assertEqual(len(page_endpoints), 17)
         for rule in self.app.url_map.iter_rules():
             if rule.endpoint in page_endpoints:
                 response = self.client.get(rule.rule)

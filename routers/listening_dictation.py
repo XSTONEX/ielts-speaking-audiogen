@@ -8,6 +8,9 @@
   新开的一轮要答了第一个词才记进 active：误点进去、一个没答就退出，首页还是原来的样子。
   没做完的一轮可以取消：这一轮和它答过的词一起删掉，像没开始过一样。
 - best[组]：这组完整听完的各轮里对得最多的那一轮（right / total），首页卡片按它画绿红比例；错词重练不算。
+- settings：发音、每日错词复习的各项参数。
+- review：今天的复习队列（顺序、写错的词什么时候再出现）。每日错词复习的作答也记在 words[key].attempts 里，
+  mode 为 review；谁在错词池、谁熟练了都不存，由作答记录现算，规则在 utils/dictation_review.py。
 
 集合 = 按某个维度（Part / 首字母 / 题型）分出来的一类词；集合按字母顺序每 50 个词一组，最后一组是剩下的（74 个 → 50 + 24）。
 """
@@ -19,6 +22,7 @@ import re
 import threading
 import time
 import uuid
+import json
 from datetime import datetime
 
 from flask import Blueprint, jsonify, request, send_file
@@ -28,6 +32,7 @@ from utils.json_store import load_json, save_json_atomic
 from utils.cos_sign import hour_window, signed_get_url
 from utils.listening_grade import text_matches
 from utils import dictation_morph
+from utils import dictation_review as rv
 
 listening_dictation_bp = Blueprint('listening_dictation', __name__)
 
@@ -46,7 +51,7 @@ CATEGORY_LABELS = {
 SPECIAL_CATEGORIES = ('identifier_string', 'name_spelling', 'numeric_value', 'temporal')
 # 发音：九分（原平台真人录音）/ 有道英音 / 有道美音。存在每个用户的记录里，手机电脑一致。
 # 有道只用在常规词上，上面四类一直用九分（真人按考试的读法念编号、人名、数字）；有道发音由页面直接请求、预载下一个，不存储。
-VOICES = ('jiufen', 'youdao_uk', 'youdao_us')
+VOICES = rv.VOICES
 # 特殊题型在听之前先给场景标签（考试里空格前面就写着「邮编」「金额」）。数字、人名、编号三类原平台的中文释义
 # 本身就是标签；日期时间类的释义常常就是答案的翻译（四月、一世纪、30-40分钟），只有下面这几个算标签，其余显示「时间」。
 # 常规词不给提示，中文答完才显示。
@@ -211,11 +216,6 @@ def _save(username, records):
     save_json_atomic(_records_path(username), records)
 
 
-def _latest_any(records, key):
-    attempts = records['words'].get(key, {}).get('attempts', [])
-    return attempts[-1] if attempts else None
-
-
 def _levenshtein(a, b):
     prev = list(range(len(b) + 1))
     for i, ca in enumerate(a, 1):
@@ -232,8 +232,17 @@ def _closest(answer, accepted):
     return min(accepted, key=lambda a: _levenshtein(low, a.lower()))
 
 
+def _clock():
+    return datetime.now()
+
+
 def _now():
-    return datetime.now().isoformat(timespec='seconds')
+    return _clock().isoformat(timespec='seconds')
+
+
+def _today():
+    """今天是哪个复习日（凌晨 4 点前算前一天）。"""
+    return rv.day_of(_clock())
 
 
 def _session_view(session, catalog):
@@ -289,16 +298,18 @@ def overview():
 
     with _lock:
         records = _load(username)
+        review = _review(username, records, catalog)
+    # 各组进度和正确率只看按组听写；每日复习的作答只算进「今天」的次数
     latest_own = {}
     today = datetime.now().date().isoformat()
     today_count = 0
     for key, entry in records['words'].items():
         own = [a for a in entry.get('attempts', []) if a.get('source') != 'import']
-        if own:
-            latest_own[key] = own[-1]['ok']
-            today_count += sum(1 for a in own if str(a.get('at', '')).startswith(today))
-    wrong_pool = sum(1 for key in records['words'] if key in catalog['by_key']
-                     and (_latest_any(records, key) or {}).get('ok') is False)
+        today_count += sum(1 for a in own if str(a.get('at', '')).startswith(today))
+        grouped = [a for a in own if a.get('mode') != 'review']
+        if grouped:
+            latest_own[key] = grouped[-1]['ok']
+    wrong_pool = review['counts']['todo']
 
     dims = []
     for dim in catalog['dims']:
@@ -334,6 +345,7 @@ def overview():
         'success': True,
         'dims': dims,
         'resume': resume,
+        'review': review['today'],
         'stats': {
             'total': len(catalog['words']),
             'done': done_total,
@@ -510,7 +522,7 @@ def _next_group(catalog, group_id):
 
 @listening_dictation_bp.route('/api/listening_dictation/settings', methods=['GET', 'PUT'])
 def settings():
-    """听写设置（目前只有发音来源）。GET 读，PUT {voice} 改。"""
+    """听写设置：发音、每日错词复习的参数、答对答错后停多久。GET 读；PUT 只带要改的项，改了立刻生效。"""
     username = _username()
     if not username:
         return jsonify({'error': '未登录或token无效'}), 401
@@ -518,13 +530,14 @@ def settings():
         records = _load(username)
         current = records.setdefault('settings', {})
         if request.method == 'PUT':
-            body = request.get_json(silent=True) or {}
-            voice = body.get('voice')
-            if voice not in VOICES:
-                return jsonify({'error': '没有这种发音'}), 400
-            current['voice'] = voice
+            error = rv.update_settings(current, request.get_json(silent=True) or {})
+            if error:
+                return jsonify({'error': error}), 400
             _save(username, records)
-    return jsonify({'success': True, 'settings': {'voice': current.get('voice') or 'jiufen'}})
+        review = _review(username, records, _catalog())
+    # pool：设置面板里「每日上限」滑动条的刻度（未熟练词数）和「今天复习 N 个」
+    return jsonify({'success': True, 'settings': review['settings'],
+                    'pool': {'todo': review['counts']['todo'], 'today': review['queue']['total'], 'full': review['queue']['full']}})
 
 
 @listening_dictation_bp.route('/api/listening_dictation/session/<sid>', methods=['GET'])
@@ -537,3 +550,243 @@ def get_session(sid):
     if not session:
         return jsonify({'error': '这一轮记录不在了'}), 404
     return jsonify({'success': True, 'session': _session_view(session, _catalog())})
+
+
+# ==================== 每日错词复习 ====================
+# 规则都在 utils/dictation_review.py；这里只管读写记录、拼接口。
+
+def _review(username, records, catalog):
+    """按最新的作答和设置算出每个词的状态、今天的队列。队列（顺序、下一个是谁）变了就存下来。要在 _lock 里调。"""
+    settings = rv.clean_settings(records.get('settings'))
+    today = _today()
+    states = {key: rv.word_state(entry.get('attempts', []), settings, today)
+              for key, entry in records['words'].items() if key in catalog['by_key']}
+    before = json.dumps(records.get('review'), sort_keys=True)
+    queue = rv.sync_queue(records.setdefault('review', {}), states, settings, today)
+    if json.dumps(records['review'], sort_keys=True) != before:
+        _save(username, records)
+    pool = [s for s in states.values() if s['times'] > 0]
+    first_total = sum(1 for s in pool if s['today'])
+    first_ok = sum(1 for s in pool if s['today'] == 'ok')
+    return {
+        'settings': settings, 'day': today, 'states': states, 'queue': queue,
+        'counts': {'todo': sum(1 for s in pool if not s['mastered']),
+                   'mastered': sum(1 for s in pool if s['mastered']), 'all': len(pool)},
+        'today': {
+            'day': today, 'total': queue['total'], 'passed': queue['passed'], 'left': queue['left'],
+            'retrying': queue['retrying'], 'first_total': first_total, 'first_ok': first_ok,
+            'rate': round(first_ok * 100 / first_total) if first_total else None,
+            'new_mastered': sum(1 for s in pool if s['mastered'] and s['today'] == 'ok'),
+            'done': queue['total'] > 0 and queue['left'] == 0,
+        },
+    }
+
+
+def _review_word(catalog, review, key):
+    """复习里要听写的一个词：词本身 + 今天写错过的话，连对到第几次了。"""
+    if not key or key not in catalog['by_key']:
+        return None
+    payload = _word_payload(catalog['by_key'][key])
+    state = review['states'][key]
+    payload['retry'] = ({'need': review['settings']['streak'], 'have': state['run']}
+                        if state['today'] == 'retry' else None)
+    return payload
+
+
+def _review_next(catalog, review):
+    queue = review['queue']
+    return {'today': review['today'], 'next': _review_word(catalog, review, queue['next']),
+            'upcoming': _review_word(catalog, review, queue['upcoming'])}
+
+
+@listening_dictation_bp.route('/listening_review/dictation/review')
+def review_page():
+    """错词复习和按组听写是同一个页面文件（共用听写那一屏），页面脚本按地址决定显示哪一块。"""
+    return send_file('templates/listening_dictation.html')
+
+
+@listening_dictation_bp.route('/api/listening_dictation/review', methods=['GET'])
+def review_overview():
+    """错词复习页：今天的进度 + 错词表（错过的词都在，熟练的也在）。"""
+    username = _username()
+    if not username:
+        return jsonify({'error': '未登录或token无效'}), 401
+    catalog = _catalog()
+    with _lock:
+        review = _review(username, _load(username), catalog)
+    need = review['settings']['days']
+    rows = []
+    for key, state in review['states'].items():
+        if not state['times']:
+            continue
+        word = catalog['by_key'][key]
+        rows.append({
+            'key': key, 'word': word['word'], 'gloss': word.get('gloss') or CATEGORY_LABELS.get(word['category'], ''),
+            'category': word['category'], 'times': state['times'],
+            'progress': min(state['progress'], need), 'mastered': state['mastered'], 'today': state['today'],
+            'last_at': state['last_at'], 'mine': state['mine'],
+            'right': _closest(state['mine'], word['accepted']) if state['mine'] else None,
+            # 上次那样写属于哪种错法：统计页点「错法分布」的柱子时按它筛
+            'kind': rv.classify(state['mine'], word['accepted']) if state['mine'] else None,
+        })
+    # 错次多的在前；错次相同的，最近作答的在前
+    rows.sort(key=lambda r: r['last_at'] or '', reverse=True)
+    rows.sort(key=lambda r: -r['times'])
+    return jsonify({
+        'success': True, 'today': review['today'], 'counts': review['counts'], 'settings': review['settings'],
+        'categories': [{'id': c, 'label': CATEGORY_LABELS[c]} for c in CATEGORY_LABELS],
+        'rows': rows,
+    })
+
+
+@listening_dictation_bp.route('/api/listening_dictation/review/next', methods=['GET'])
+def review_next():
+    """今天接下来要听写的词（没有就是都过关了）。"""
+    username = _username()
+    if not username:
+        return jsonify({'error': '未登录或token无效'}), 401
+    catalog = _catalog()
+    with _lock:
+        review = _review(username, _load(username), catalog)
+    return jsonify({'success': True, 'settings': review['settings'], **_review_next(catalog, review)})
+
+
+@listening_dictation_bp.route('/api/listening_dictation/review/answer', methods=['POST'])
+def review_answer():
+    username = _username()
+    if not username:
+        return jsonify({'error': '未登录或token无效'}), 401
+    body = request.get_json(silent=True) or {}
+    text = str(body.get('answer') or '')[:200]
+    if not text.strip():
+        return jsonify({'error': '还没写答案'}), 400
+    try:
+        replays = max(0, min(int(body.get('replays') or 0), 99))
+    except (TypeError, ValueError):
+        replays = 0
+    catalog = _catalog()
+
+    with _lock:
+        records = _load(username)
+        review = _review(username, records, catalog)
+        key = review['queue']['next']
+        if not key:
+            return jsonify({'error': '今天的错词都过关了'}), 409
+        if body.get('key') != key:
+            return jsonify({'error': '题目对不上，刷新一下页面'}), 409
+        word = catalog['by_key'][key]
+        ok = text_matches(text, '|'.join(word['accepted']))
+        result = {'key': key, 'answer': text, 'ok': ok, 'replays': replays}
+        if not ok:
+            result['closest'] = _closest(text, word['accepted'])
+        records['words'].setdefault(key, {'attempts': []})['attempts'].append({
+            'at': _now(), 'answer': text, 'ok': ok, 'replays': replays,
+            'source': 'self', 'mode': 'review', 'day': review['day'], 'session': 'review',
+        })
+        queue = records['review']
+        queue['step'] += 1
+        queue['last'] = key
+        state = rv.word_state(records['words'][key]['attempts'], review['settings'], review['day'])
+        if state['today'] == 'retry':
+            # 写错了，或者重练中答对了但还没连对够：隔几个词再出现
+            queue['due'][key] = queue['step'] + rv.next_gap(review['settings'], state['run'])
+        else:
+            queue['due'].pop(key, None)
+        _save(username, records)
+        review = _review(username, records, catalog)
+    # 这个词答完以后的状态：ok 首答对 / retry 还要再来 / pass 连对够了
+    result['status'] = state['today']
+    result['retry'] = {'need': review['settings']['streak'], 'have': state['run']} if state['today'] != 'ok' else None
+    return jsonify({'success': True, 'result': result, **_review_next(catalog, review)})
+
+
+def _today_wrongs(entry, day):
+    return [a['answer'] for a in entry.get('attempts', [])
+            if a.get('mode') == 'review' and a.get('day') == day and not a.get('ok') and a.get('answer')]
+
+
+@listening_dictation_bp.route('/api/listening_dictation/review/summary', methods=['GET'])
+def review_summary():
+    """今日小结：首答正确率（和上一个复习日比）、新熟练、进度清零、明天要复习多少、今天错得最多的 10 个词。"""
+    username = _username()
+    if not username:
+        return jsonify({'error': '未登录或token无效'}), 401
+    catalog = _catalog()
+    with _lock:
+        records = _load(username)
+        review = _review(username, records, catalog)
+    day, states = review['day'], review['states']
+
+    # 进度清零：今天首答错、而且来之前已经有进度的词
+    reset = 0
+    for key, state in states.items():
+        if state['today'] not in ('retry', 'pass'):
+            continue
+        for step in rv.walk(records['words'][key].get('attempts', [])):
+            if step['review'] and step['first'] and step['day'] == day:
+                reset += 1 if step['before_progress'] >= 1 else 0
+                break
+
+    attempts = {key: records['words'][key].get('attempts', []) for key in states}
+    previous = [r for r in rv.history(attempts, review['settings'], day) if r['day'] < day and r['first']]
+    last_rate = round(previous[-1]['first_ok'] * 100 / previous[-1]['first']) if previous else None
+
+    hardest = sorted((k for k, s in states.items() if s['today_wrongs']),
+                     key=lambda k: (-states[k]['today_wrongs'], -states[k]['times'], k))[:10]
+    top = []
+    for key in hardest:
+        word = catalog['by_key'][key]
+        top.append({'key': key, 'word': word['word'], 'gloss': word.get('gloss') or '',
+                    'wrongs': states[key]['today_wrongs'],
+                    'answers': list(dict.fromkeys(_today_wrongs(records['words'][key], day)))})
+    return jsonify({
+        'success': True, 'today': review['today'], 'counts': review['counts'],
+        'last_rate': last_rate, 'reset': reset, 'top': top,
+        # 明天要复习多少：没熟练的都算，设了每日上限就到上限为止
+        'tomorrow': min(review['counts']['todo'], review['settings']['cap'] or review['counts']['todo']),
+    })
+
+
+@listening_dictation_bp.route('/api/listening_dictation/review/stats', methods=['GET'])
+def review_stats():
+    """统计页签的 6 张图。range = 7 / 14 / all，对按天的图和错法分布生效；错次分布是现在的状态。"""
+    username = _username()
+    if not username:
+        return jsonify({'error': '未登录或token无效'}), 401
+    catalog = _catalog()
+    with _lock:
+        records = _load(username)
+        review = _review(username, records, catalog)
+    settings, states = review['settings'], review['states']
+    attempts = {key: records['words'][key].get('attempts', []) for key in states}
+    rows = rv.history(attempts, settings, review['day'], lambda key: catalog['by_key'][key]['accepted'])
+    span = request.args.get('range') or '14'
+    shown = rows if span == 'all' else rows[-(7 if span == '7' else 14):]
+
+    kinds = {k: 0 for k in rv.KINDS}
+    for row in shown:
+        for kind, count in row['kinds'].items():
+            kinds[kind] = kinds.get(kind, 0) + count
+    times = [{'label': str(n) if n < 6 else '6+', 'todo': 0, 'mastered': 0} for n in range(1, 7)]
+    for state in states.values():
+        if state['times']:
+            times[min(state['times'], 6) - 1]['mastered' if state['mastered'] else 'todo'] += 1
+    return jsonify({
+        'success': True, 'need': settings['days'], 'counts': review['counts'],
+        'forecast': rv.forecast(rows, review['day']),
+        'review_from': next((r['day'] for r in rows if r['first']), None),
+        'days': [{k: v for k, v in row.items() if k != 'kinds'} for row in shown],
+        'times': times,
+        'kinds': [{'id': k, 'label': rv.KIND_LABELS[k], 'count': kinds[k]} for k in rv.KINDS],
+    })
+
+
+@listening_dictation_bp.route('/api/listening_dictation/word', methods=['GET'])
+def one_word():
+    """一个词的发音地址和拼写：错词表里点播放时现取（COS 链接两小时过期，不随整张表一起发）。"""
+    if not _username():
+        return jsonify({'error': '未登录或token无效'}), 401
+    word = _catalog()['by_key'].get(request.args.get('key') or '')
+    if not word:
+        return jsonify({'error': '词表里没有这个词'}), 404
+    return jsonify({'success': True, 'word': _word_payload(word)})
