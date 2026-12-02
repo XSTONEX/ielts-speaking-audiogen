@@ -1,4 +1,4 @@
-"""听力填空听写：分组、一轮听写的接口（判分、顺序校验、算我对、错词重练）、原平台记录不算进度。"""
+"""听力填空听写：分组、一轮听写的接口（判分、顺序校验、错词重练、取消一轮）、原平台记录不算进度。"""
 
 import json
 import os
@@ -149,6 +149,53 @@ class DictationApiTest(AppTestBase):
         self.finish(self.start(restart=True), 4)
         best = self.overview()['dims'][0]['sets'][0]['groups'][0]['best']
         self.assertEqual(best['right'], 4)
+
+    def group(self):
+        return self.overview()['dims'][0]['sets'][0]['groups'][0]
+
+    def test_opening_a_round_without_answering_leaves_home_as_it_was(self):
+        self.finish(self.start(), 3)
+        self.start(restart=True)                 # 误点进去，一个没答就退出
+        self.start(restart=True)
+        data = self.overview()
+        g = data['dims'][0]['sets'][0]['groups'][0]
+        self.assertIsNone(g['session'])
+        self.assertIsNone(data['resume'])
+        self.assertEqual(g['best']['right'], 3)
+        records = ld._load('tester')
+        self.assertEqual(len(records['sessions']), 2)   # 听完的一轮 + 刚开的一轮；先前那次误点开的已清掉
+
+    def test_cancel_drops_the_round_and_its_answers(self):
+        self.finish(self.start(), 3)
+        before = self.overview()['stats']
+        s = self.start(restart=True)
+        for w in s['words'][:2]:
+            self.post(f"/api/listening_dictation/session/{s['id']}/answer", {'key': w['key'], 'answer': 'zzz'})
+        self.assertEqual(self.group()['session']['pos'], 2)
+        r = self.post(f"/api/listening_dictation/session/{s['id']}/cancel")
+        self.assertEqual(r.status_code, 200)
+        data = self.overview()
+        g = data['dims'][0]['sets'][0]['groups'][0]
+        self.assertIsNone(g['session'])
+        self.assertIsNone(data['resume'])
+        self.assertEqual((g['best']['right'], g['best']['total']), (3, 4))
+        self.assertEqual(data['stats'], before)  # 答过的两个词也不算
+        r = self.post(f"/api/listening_dictation/session/{s['id']}/answer", {'key': s['words'][2]['key'], 'answer': 'x'})
+        self.assertEqual(r.status_code, 404)
+
+    def test_cancel_a_first_round_leaves_the_group_untouched(self):
+        s = self.start()
+        self.post(f"/api/listening_dictation/session/{s['id']}/answer", {'key': s['words'][0]['key'], 'answer': 'x'})
+        self.post(f"/api/listening_dictation/session/{s['id']}/cancel")
+        g = self.group()
+        self.assertEqual((g['done'], g['best'], g['session']), (0, None, None))
+        self.assertEqual(ld._load('tester')['words'], {})
+
+    def test_finished_round_cannot_be_cancelled(self):
+        s = self.start()
+        self.finish(s, 2)
+        r = self.post(f"/api/listening_dictation/session/{s['id']}/cancel")
+        self.assertEqual(r.status_code, 409)
 
     def test_override_is_gone(self):
         s = self.start()

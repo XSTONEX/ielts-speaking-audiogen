@@ -5,6 +5,8 @@
 - words[key].attempts：每次作答（时间、答案、对错、重播次数、来自哪里）。source 为 import 的是原平台导入的，
   只给错词复习打底，不算进这里的进度和正确率。
 - sessions：一轮听写（一组 50 个词打乱顺序，答到第几个、每个的结果）；active[组] 指向这组没做完的那一轮。
+  新开的一轮要答了第一个词才记进 active：误点进去、一个没答就退出，首页还是原来的样子。
+  没做完的一轮可以取消：这一轮和它答过的词一起删掉，像没开始过一样。
 - best[组]：这组完整听完的各轮里对得最多的那一轮（right / total），首页卡片按它画绿红比例；错词重练不算。
 
 集合 = 按某个维度（Part / 首字母 / 题型）分出来的一类词；集合按字母顺序每 50 个词一组，最后一组是剩下的（74 个 → 50 + 24）。
@@ -364,16 +366,51 @@ def start_session():
             records['active'].pop(group_id, None)
             session = None
         if not session:
+            _drop_unstarted(records)
             keys = list(entry['group']['keys'])
             random.shuffle(keys)
             session = {
                 'id': uuid.uuid4().hex[:12], 'group': group_id, 'title': _group_title(entry), 'mode': 'first',
                 'keys': keys, 'pos': 0, 'results': [], 'started_at': _now(), 'updated_at': _now(),
             }
-            records['sessions'][session['id']] = session
-            records['active'][group_id] = session['id']
+            records['sessions'][session['id']] = session   # 答了第一个词才记进 active
             _save(username, records)
     return jsonify({'success': True, 'session': _session_view(session, catalog)})
+
+
+def _drop_unstarted(records):
+    """开过但一个词都没答就走了的轮次（不在 active 里）没有用，开新一轮前清掉。"""
+    live = set(records['active'].values())
+    for sid in [sid for sid, s in records['sessions'].items()
+                if not s.get('finished_at') and not s['results'] and sid not in live]:
+        records['sessions'].pop(sid)
+
+
+@listening_dictation_bp.route('/api/listening_dictation/session/<sid>/cancel', methods=['POST'])
+def cancel_session(sid):
+    """取消没做完的一轮：这一轮和它答过的词都删掉，首页回到开这一轮之前的样子（最好成绩不受影响）。"""
+    username = _username()
+    if not username:
+        return jsonify({'error': '未登录或token无效'}), 401
+    with _lock:
+        records = _load(username)
+        session = records['sessions'].get(sid)
+        if not session:
+            return jsonify({'error': '这一轮记录不在了'}), 404
+        if session.get('finished_at'):
+            return jsonify({'error': '这一轮已经做完了'}), 409
+        for key in {r['key'] for r in session['results']}:
+            entry = records['words'].get(key)
+            if not entry:
+                continue
+            entry['attempts'] = [a for a in entry.get('attempts', []) if a.get('session') != sid]
+            if not entry['attempts'] and set(entry) == {'attempts'}:
+                records['words'].pop(key)
+        records['sessions'].pop(sid)
+        if records['active'].get(session['group']) == sid:
+            records['active'].pop(session['group'])
+        _save(username, records)
+    return jsonify({'success': True})
 
 
 @listening_dictation_bp.route('/api/listening_dictation/session/<sid>/redo', methods=['POST'])
@@ -436,6 +473,8 @@ def answer(sid):
         if not ok:
             result['closest'] = _closest(text, word['accepted'])
         session['results'].append(result)
+        if session['mode'] == 'first' and session['pos'] == 0:
+            records['active'][session['group']] = sid   # 答了第一个词，这一轮才算开始
         session['pos'] += 1
         session['updated_at'] = _now()
         records['words'].setdefault(key, {'attempts': []})['attempts'].append({

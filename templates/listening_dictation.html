@@ -32,7 +32,7 @@
   <link rel="stylesheet" href="/static/theme.css?v=20261103a">
   <link rel="stylesheet" href="/static/plain.css?v=20261103a">
   <link rel="stylesheet" href="/static/listening.css?v=20261108c">
-  <link rel="stylesheet" href="/static/dictation.css?v=20261201h">
+  <link rel="stylesheet" href="/static/dictation.css?v=20261201i">
   <script src="/static/theme.js?v=20261103a"></script>
   <script src="/static/api-client.js?v=20260919" defer></script>
   <script src="/static/auth.js?v=20260927" defer></script>
@@ -98,6 +98,7 @@
       <div class="ui-head__tools">
         <button id="voiceBtn" class="dt-voice-btn" type="button" title="换发音：九分 → 有道英音 → 有道美音"></button>
         <button id="sfxBtn" class="dt-sfx" type="button" aria-pressed="true" aria-label="提交音效：开" title="提交音效：开"></button>
+        <button id="cancelBtn" class="dt-cancel-btn" type="button" title="取消这一轮，答过的不算">取消</button>
         <span class="dt-tally" aria-label="本轮对错">
           <span class="dt-tally__ok"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5"/></svg><span id="tallyOk">0</span></span>
           <span class="dt-tally__bad"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg><span id="tallyBad">0</span></span>
@@ -124,6 +125,18 @@
         <section id="feedback" class="dt-fb" aria-live="polite" hidden></section>
       </div>
     </main>
+  </div>
+
+  <!-- 取消这一轮的确认（已经答过词时才问） -->
+  <div id="cancelDlg" class="ui-dialog-backdrop" hidden>
+    <div class="ui-dialog" role="alertdialog" aria-modal="true" aria-labelledby="cancelDlgTitle" style="width: min(400px, 100%);">
+      <div class="ui-dialog__head"><h3 class="ui-dialog__title" id="cancelDlgTitle">取消这一轮？</h3></div>
+      <div class="ui-dialog__body"><p id="cancelDlgText" class="dt-dlg-text"></p></div>
+      <div class="ui-dialog__foot">
+        <button id="cancelDlgKeep" class="ui-btn ui-btn--md" type="button">继续听写</button>
+        <button id="cancelDlgOk" class="ui-btn ui-btn--md lr-btn-danger" type="button">取消这一轮</button>
+      </div>
+    </div>
   </div>
 
   <!-- ==================== 一组听完的小结 ==================== -->
@@ -758,6 +771,10 @@ $('runView').addEventListener('click', function (e) {
 });
 
 document.addEventListener('keydown', function (e) {
+  if (!$('cancelDlg').hidden) {
+    if (e.key === 'Escape') { e.preventDefault(); closeCancelDlg(); }
+    return;   // 弹窗开着时回车交给获得焦点的按钮
+  }
   if ($('runView').hidden || !state.session) return;
   if (e.isComposing || e.keyCode === 229) return;   // 输入法正在选词
   if (e.key === 'Tab') { e.preventDefault(); replay(); return; }
@@ -769,6 +786,34 @@ document.addEventListener('keydown', function (e) {
   }
 });
 $('runBack').addEventListener('click', goHome);
+
+// 取消这一轮：一个词没答就直接退出；答过的先问一句。取消后这一轮和答过的词都不留，首页回到开这一轮之前的样子
+$('cancelBtn').addEventListener('click', function () {
+  var s = state.session;
+  if (!s || s.finished_at || state.phase === 'sending') return;
+  if (!s.pos) { cancelSession(); return; }
+  clearTimeout(state.okTimer);   // 答对/答错后的自动跳先停住
+  $('cancelDlgText').textContent = '已经答的 ' + s.pos + ' 个词不算数，这一组回到这一轮开始前的样子。';
+  $('cancelDlg').hidden = false;
+  $('cancelDlgOk').focus();
+});
+function closeCancelDlg() {
+  $('cancelDlg').hidden = true;
+  if (state.phase === 'ok' || state.phase === 'wrong') advance();
+  else $('answer').focus();
+}
+$('cancelDlgKeep').addEventListener('click', closeCancelDlg);
+$('cancelDlg').addEventListener('click', function (e) { if (e.target === this) closeCancelDlg(); });
+$('cancelDlgOk').addEventListener('click', function () { $('cancelDlg').hidden = true; cancelSession(); });
+async function cancelSession() {
+  var s = state.session;
+  if (!s || state.busy) return;
+  state.busy = true;
+  var r = await api('POST', '/api/listening_dictation/session/' + s.id + '/cancel');
+  state.busy = false;
+  if (r.error) { toast(r.error, 'error'); return; }
+  goHome();
+}
 $('voiceBtn').addEventListener('click', function () {
   setVoice(VOICES[(VOICES.indexOf(state.voice) + 1) % VOICES.length]);
 });
