@@ -369,6 +369,14 @@ html[data-theme="dark"] .dt-kbd--on-big { border-color: rgba(0, 0, 0, .3); }
 .dt-entries > .dt-resume { flex: 1 1 0; min-width: 0; margin-bottom: 0; }
 .dt-review-card { background: var(--dt-fill, var(--w-big-soft)); }
 .dt-review-card__sub { margin-top: 6px; font-size: var(--w-fs-meta); color: var(--w-ink2); }
+.dt-review-card__acts { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.dt-review-card__acts .ui-btn { width: auto; padding: 0 18px; }
+.dt-review-card__acts .ui-btn--primary { padding: 0 28px; }
+.dt-review-card__acts .ui-btn[hidden] { display: none; }
+/* 首页页头的「错词复习」：进听写页第一眼就能看到的入口，后面带着还没熟练的词数 */
+.dt-home-review { text-decoration: none; }
+.dt-home-review__num { font-weight: 400; opacity: .75; }
+.dt-home-review__num:empty { display: none; }
 .dt-resume--plain { background: var(--w-surface); border-color: var(--w-line); }
 .dt-stat-link { display: block; text-decoration: none; color: inherit; transition: border-color .15s; }
 .dt-stat-link:hover { border-color: var(--w-big-line); }
@@ -557,6 +565,13 @@ button.dt-chart__col { cursor: pointer; }
 }
 @media (max-width: 640px) {
   .dt-entries { flex-direction: column; gap: 10px; margin-bottom: 18px; }
+  /* 窄屏页头放不下「错词复习」按钮（发音三选一已经占满一行）：入口交给紧挨着的卡片，卡片上的「错词复习」标题留着 */
+  .dt-home-review { display: none; }
+  .dt-review-card .ui-eyebrow { display: block; letter-spacing: 0; color: var(--w-big); font-weight: 600; }
+  /* 卡片放不下三个按钮：按钮另起一行平分 */
+  .dt-review-card.dt-resume.lr-continue { flex-wrap: wrap; }
+  .dt-review-card__acts { flex-basis: 100%; }
+  .dt-review-card__acts .ui-btn, .dt-review-card__acts .ui-btn--primary { flex: 1 1 0; padding: 0 8px; }
   .dt-entries > .dt-resume { margin-bottom: 0; }
   .dt-gear { width: var(--h-sm); height: var(--h-sm); }
   /* 错词复习页头只有一个设置按钮，留在标题同一行，不另起一行 */
