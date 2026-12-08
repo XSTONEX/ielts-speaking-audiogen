@@ -850,6 +850,87 @@ body.page-writing-practice textarea.tpl-textarea { font-family: var(--w-en); }
 .fig-empty i { display: block; font-style: normal; font-size: var(--w-fs-meta); color: var(--w-ink2); line-height: 1.6; }
 .fig-uploading { font-size: var(--w-fs-meta); color: var(--w-ink3); }
 
+/* ==================== 小作文两个实战页：题图在左栏，可拖宽 ====================
+   设计稿：画布「十、小作文题图放大」。模板写作 · 小作文实战、小作文仿写 · 实战共用。
+   左栏：题图卡（+ 句型库入口 / 本段句子），钉在屏幕上；右栏：题干 → 答题卡 → 批改。
+   左栏宽 = --fig-w：FigSplit 拖竖条时写在 <html> 上并存进 localStorage；
+   这里再夹一道，最窄 360，最宽给答题卡留 520（24 是竖条那一列）。 */
+body.wp-wide .main-panel-wrapper { max-width: 1480px; }
+.fig-split {
+  display: grid; align-items: start;
+  grid-template-columns: clamp(360px, var(--fig-w, 560px), calc(100% - 544px)) 24px minmax(0, 1fr);
+}
+.fig-col {
+  display: flex; flex-direction: column; gap: 14px; min-width: 0;
+  position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto;
+}
+/* 左栏比屏幕高时在栏内滚动，里面的卡不许被压扁（题图卡 overflow:hidden，压扁就裁图） */
+.fig-col > * { flex-shrink: 0; }
+body.has-app-shell .fig-col { top: 72px; max-height: calc(100vh - 88px); }
+.fig-main { min-width: 0; }
+.fig-q { margin-bottom: 14px; }
+
+/* 两栏中间的竖条：整列 24px 都能拖，握把跟着屏幕走 */
+.fig-handle {
+  position: relative; align-self: stretch; min-height: 320px;
+  cursor: col-resize; touch-action: none; outline: none;
+}
+.fig-handle::before {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 11px; width: 1px;
+  background: var(--w-line); transition: background .15s;
+}
+.fig-grip {
+  position: sticky; top: 45vh; margin: 220px 0 0 6px;
+  width: 12px; height: 48px; border-radius: 6px;
+  background: var(--w-surface); border: 1px solid var(--w-line-strong);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  transition: background .15s, border-color .15s;
+}
+.fig-grip i { display: block; width: 3px; height: 3px; border-radius: 50%; background: var(--w-ink3); }
+.fig-handle:hover::before, .fig-handle:focus-visible::before, .fig-handle.is-drag::before { background: var(--w-big); }
+.fig-handle:hover .fig-grip, .fig-handle:focus-visible .fig-grip, .fig-handle.is-drag .fig-grip {
+  background: var(--w-big); border-color: var(--w-big);
+}
+.fig-handle:hover .fig-grip i, .fig-handle:focus-visible .fig-grip i, .fig-handle.is-drag .fig-grip i { background: var(--w-surface); }
+.fig-badge {
+  display: none; position: absolute; left: 24px; top: -4px; z-index: 5; width: max-content;
+  background: var(--w-surface); border: 1px solid var(--w-line-strong); border-radius: var(--w-r-card);
+  padding: 9px 13px; box-shadow: var(--w-shadow-lg); pointer-events: none;
+}
+.fig-badge b { display: block; font-size: var(--w-fs-ui); font-weight: 600; color: var(--w-ink); font-variant-numeric: tabular-nums; }
+.fig-badge span { display: block; font-size: var(--w-fs-meta); color: var(--w-ink2); margin-top: 2px; }
+.fig-handle.is-drag .fig-badge { display: block; }
+body.fig-dragging, body.fig-dragging * { cursor: col-resize !important; user-select: none !important; }
+
+/* 题图卡：标题栏放「换图 / 全屏」，图按原比例铺满左栏，最高一屏 */
+.fig-card.has-image { padding: 0; overflow: hidden; cursor: default; }
+.fig-card .fig-uploading { display: block; padding: 40px 0; text-align: center; }
+.fig-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 9px 10px 9px 16px; border-bottom: 1px solid var(--w-line);
+}
+.fig-head-title { font-size: var(--w-fs-meta); font-weight: 600; color: var(--w-ink2); flex-shrink: 0; }
+.fig-head-tip { font-size: var(--w-fs-meta); color: var(--w-ink3); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fig-head-gap { flex-grow: 1; }
+.fig-head-btn {
+  display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;
+  height: 30px; padding: 0 12px; cursor: pointer;
+  border-radius: var(--w-r-chip); border: 1px solid var(--w-line);
+  background: var(--w-surface); color: var(--w-ink2); font-size: var(--w-fs-meta);
+  transition: border-color .15s, color .15s;
+}
+.fig-head-btn:hover { border-color: var(--w-big); color: var(--w-big); }
+.fig-body { padding: 14px; background: var(--w-sunken); }
+.fig-card.has-image .fig-img { height: auto; max-height: calc(100vh - 200px); }
+
+/* 窄一些的电脑屏：退回上下排，图在上、不能拖 */
+@media (max-width: 1100px) {
+  .fig-split { grid-template-columns: minmax(0, 1fr); row-gap: 14px; }
+  .fig-handle, .fig-head-tip { display: none; }
+  .fig-col, body.has-app-shell .fig-col { position: static; max-height: none; overflow: visible; }
+  .fig-card.has-image .fig-img { max-height: 460px; }
+}
+
 /* 范文拆解 */
 .sl-sec-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
 .sl-sec-head h3 {
@@ -2928,6 +3009,9 @@ html[data-theme="dark"] body.page-writing-practice .tpl-btn.ghost {
   #practiceView .prac-bar, #practiceView #pracQBox, #practiceView #sentenceList,
   .sp-stepbar, .sp-side, .tpl-prac-bar, .tpl-side { display: none !important; }
   .sp-main, .tpl-prac-main, #tplSmallPracticeView .tpl-prac-main { display: block; }
+  /* 小作文实战的左右两栏：手机上题图和题干都在「题干与题图」弹层里，这里只留答题卡 + 批改 */
+  .fig-split { display: block; }
+  .fig-handle, .fig-q { display: none !important; }
 
   /* 任务卡：「这一句」+ 输入框，提示框排到输入框上面（键盘弹起时还看得见） */
   .task-card, #smallPracticeView .task-card, .tpl-answer-card {
@@ -3574,24 +3658,27 @@ html[data-theme="dark"] body.page-writing-practice .tpl-btn.ghost {
 
     <div class="sp-stepbar" id="smallPracticeStepBar"></div>
 
-    <div class="sp-main">
-      <div id="smallPracticeContent">
-        <div id="smallEditorPanel" class="editor-panel"></div>
-      </div>
-      <aside class="sp-side">
-        <div class="sp-figure" id="smallPracticeImageZone"></div>
-        <details class="sp-q" open>
-          <summary>题干（随时可收起）</summary>
-          <p id="smallPracticeQuestionText"></p>
-        </details>
+    <!-- 题图在左栏（可拖宽），题干在答题卡上面，批改接在答题卡下面：见 .fig-split 那段样式 -->
+    <div class="fig-split">
+      <aside class="sp-side fig-col">
+        <div class="sp-figure fig-card" id="smallPracticeImageZone"></div>
         <div class="sp-done">
           <div class="sp-done-title" id="smallPracticeSentTitle">本段句子</div>
           <div class="sp-done-list" id="smallPracticeSentList"></div>
         </div>
       </aside>
+      <div data-fig-handle></div>
+      <div class="fig-main">
+        <details class="sp-q fig-q" open>
+          <summary>题干（随时可收起）</summary>
+          <p id="smallPracticeQuestionText"></p>
+        </details>
+        <div id="smallPracticeContent">
+          <div id="smallEditorPanel" class="editor-panel"></div>
+        </div>
+        <div id="smallPracticeFeedback"></div>
+      </div>
     </div>
-
-    <div id="smallPracticeFeedback"></div>
   </div>
 
   <!-- ==================== Big Essay Views (kept) ==================== -->
@@ -4442,6 +4529,8 @@ function switchView(view) {
   if (el) el.style.display = '';
   const app = document.getElementById('app');
   if (app) app.classList.toggle('is-entry', view === 'entryView');
+  // 小作文两个实战页题图放左栏，页面加宽到 1480（.fig-split）
+  document.body.classList.toggle('wp-wide', view === 'smallPracticeView' || view === 'tplSmallPracticeView');
   // 多数渲染函数是先 switchView 再填面包屑/标题，所以这里要补两次延后重绘。
   // paintViewBadge 是幂等的，重复调用无副作用。
   paintViewBadge(view);
@@ -4859,12 +4948,122 @@ function getSmallCompletedSentences() {
   return result;
 }
 
+/* ==================== 小作文实战：题图卡 + 拖宽竖条 ====================
+   模板写作 · 小作文实战、小作文仿写 · 实战共用，样式见 .fig-split 那段。 */
+const FIG_FULL_ICON = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+// 有图时题图卡的内容。swapJs 是换图的调用（不带引号），灯箱右上角 ⋯ 里也用它
+function figCardHtml(src, swapJs) {
+  const big = `openLightbox(this.closest('.fig-card').querySelector('.fig-img').src, '${swapJs}')`;
+  return `<div class="fig-head">
+      <span class="fig-head-title">题图</span>
+      <span class="fig-head-tip">拖右侧竖条可调大小</span>
+      <span class="fig-head-gap"></span>
+      <button type="button" class="fig-head-btn" onclick="event.stopPropagation(); ${swapJs}">换图</button>
+      <button type="button" class="fig-head-btn" onclick="event.stopPropagation(); ${big}">${FIG_FULL_ICON}全屏</button>
+    </div>
+    <div class="fig-body"><img class="fig-img" src="${escHtml(src)}" alt="题目图片（点击全屏看）" onclick="event.stopPropagation(); ${big}"></div>`;
+}
+
+// 两栏中间的竖条：拖动 / 方向键调左栏宽度，松手存进 localStorage，双击回到默认。
+// 宽度写成 <html> 上的 --fig-w，两个实战页、换题、重新渲染都自动沿用。
+var FigSplit = {
+  KEY: 'writing-fig-width',
+  DEF: 560, MIN: 360, MAIN_MIN: 520, HANDLE_W: 24,
+
+  handleHtml() {
+    return `<div class="fig-handle" role="separator" aria-orientation="vertical" tabindex="0"
+        aria-label="题图宽度：左右拖动或按方向键调整，双击恢复默认" title="拖动调整题图宽度 · 双击恢复默认"
+        aria-valuemin="${this.MIN}" aria-valuenow="${this.saved()}">
+      <div class="fig-grip" aria-hidden="true"><i></i><i></i><i></i>
+        <div class="fig-badge"><b></b><span>松手就记住 · 双击竖条回到 ${this.DEF}</span></div>
+      </div>
+    </div>`;
+  },
+  saved() {
+    let v = NaN;
+    try { v = parseInt(localStorage.getItem(this.KEY), 10); } catch (e) {}
+    return v >= this.MIN ? v : this.DEF;
+  },
+  apply(w) { document.documentElement.style.setProperty('--fig-w', w + 'px'); },
+  maxFor(split) { return Math.max(this.MIN, split.clientWidth - this.HANDLE_W - this.MAIN_MIN); },
+  clamp(w, split) { return Math.round(Math.min(Math.max(w, this.MIN), this.maxFor(split))); },
+  // 拿到竖条所在的那组两栏；左栏没显示（窄屏上下排时竖条也藏了）就不处理
+  parts(h) {
+    const split = h.closest('.fig-split');
+    const col = split && split.querySelector('.fig-col');
+    return col && col.offsetWidth ? { split, col } : null;
+  },
+  commit(h, w) {
+    const p = this.parts(h);
+    if (!p) return;
+    w = this.clamp(w, p.split);
+    this.apply(w);
+    try { localStorage.setItem(this.KEY, String(w)); } catch (e) {}
+    h.setAttribute('aria-valuenow', w);
+  },
+
+  down(e) {
+    const h = e.target.closest && e.target.closest('.fig-handle');
+    if (!h || e.button !== 0) return;
+    const p = this.parts(h);
+    if (!p) return;
+    e.preventDefault();
+    const x0 = e.clientX, w0 = p.col.getBoundingClientRect().width;
+    let w = Math.round(w0);
+    const badge = h.querySelector('.fig-badge b');
+    const show = () => { if (badge) badge.textContent = w + ' px'; };
+    show();
+    h.classList.add('is-drag');
+    document.body.classList.add('fig-dragging');
+    try { h.setPointerCapture(e.pointerId); } catch (err) {}
+    const move = ev => { w = this.clamp(w0 + ev.clientX - x0, p.split); this.apply(w); show(); };
+    const up = () => {
+      h.removeEventListener('pointermove', move);
+      h.removeEventListener('pointerup', up);
+      h.removeEventListener('pointercancel', up);
+      h.classList.remove('is-drag');
+      document.body.classList.remove('fig-dragging');
+      this.commit(h, w);
+    };
+    h.addEventListener('pointermove', move);
+    h.addEventListener('pointerup', up);
+    h.addEventListener('pointercancel', up);
+  },
+  key(e) {
+    const h = e.target.closest && e.target.closest('.fig-handle');
+    if (!h) return;
+    const p = this.parts(h);
+    if (!p) return;
+    const cur = Math.round(p.col.getBoundingClientRect().width), step = e.shiftKey ? 60 : 20;
+    const w = { ArrowLeft: cur - step, ArrowRight: cur + step, Home: this.MIN, End: this.maxFor(p.split) }[e.key];
+    if (w === undefined) return;
+    e.preventDefault();
+    this.commit(h, w);
+  },
+
+  init() {
+    this.apply(this.saved());
+    document.querySelectorAll('[data-fig-handle]').forEach(el => { el.outerHTML = this.handleHtml(); });
+    document.addEventListener('pointerdown', e => this.down(e));
+    document.addEventListener('keydown', e => this.key(e));
+    document.addEventListener('dblclick', e => {
+      const h = e.target.closest && e.target.closest('.fig-handle');
+      if (h) this.commit(h, this.DEF);
+    });
+  },
+};
+FigSplit.init();
+
 /* ==================== Small Essay: Image Upload ==================== */
 function renderImageZone(zoneId) {
   const zone = document.getElementById(zoneId);
   if (!zone) return;
   const data = state.small.exampleData;
-  if (data && data.image_path) {
+  if (data && data.image_path && zoneId === 'smallPracticeImageZone') {
+    zone.classList.add('has-image');
+    zone.innerHTML = figCardHtml(data.image_path, 'triggerImageUpload()');
+  } else if (data && data.image_path) {
     zone.classList.add('has-image');
     zone.innerHTML = `<button type="button" class="fig-swap" onclick="event.stopPropagation(); triggerImageUpload()">换一张</button>
       <img class="fig-img" src="${data.image_path}" alt="题目图片" onclick="event.stopPropagation(); openLightbox('${data.image_path}', 'triggerImageUpload()')">
@@ -9147,6 +9346,26 @@ var Tpl = {
         <span class="tpl-prac-sum"><span class="tpl-prac-total">全篇 ${t.done} / ${t.total}</span>${totalBar}</span>`;
     }
 
+    if (p.task === 'task1') {
+      // 小作文：题图在左栏（可拖宽），题干在答题卡上面，批改接在答题卡下面（设计稿「十、小作文题图放大」）
+      return `
+        <div class="tpl-prac-bar">
+          ${bar}
+        </div>
+        <div class="fig-split">
+          <aside class="tpl-side fig-col">${this.sideHtml()}</aside>
+          ${FigSplit.handleHtml()}
+          <div class="fig-main">
+            <details class="tpl-side-card is-sunken fig-q" open>
+              <summary>题干</summary>
+              <p>${this.esc(p.question || '')}</p>
+            </details>
+            <div class="tpl-answer-card" id="tplEditor"></div>
+            <div id="tplFeedback"></div>
+          </div>
+        </div>`;
+    }
+
     return `
       <div class="tpl-prac-bar">
         ${bar}
@@ -9163,22 +9382,17 @@ var Tpl = {
     if (p.task === 'task1') {
       const ex = this.practiceExample();
       const n = (p.patterns || []).length;
+      // 题干不在这里：小作文实战把它放到右栏答题卡上面（practiceHtml）
       return `
-        <div class="tpl-figure${p.imagePath ? ' has-image' : ''}" id="tplFigure"
+        <div class="tpl-figure fig-card${p.imagePath ? ' has-image' : ''}" id="tplFigure"
              onclick="Tpl.figureClick(event)" ondragover="Tpl.imgDrag(event,true)"
              ondragleave="Tpl.imgDrag(event,false)" ondrop="Tpl.imgDrop(event)">
           ${p.imagePath
-            ? `<button type="button" class="fig-swap" onclick="event.stopPropagation(); Tpl.pickImage()">换一张</button>
-               <img class="fig-img" src="${this.esc(p.imagePath)}" alt="题目图片" onclick="event.stopPropagation(); openLightbox(this.src, 'Tpl.pickImage()')">
-               <div class="fig-tip"><span class="wp-desk-only">点击放大 · 拖拽可替换</span><span class="wp-phone-only">点图放大 · 换图在大图右上角 ⋯ 里</span></div>`
+            ? figCardHtml(p.imagePath, 'Tpl.pickImage()')
             : `<span class="fig-empty">
                  <svg width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="4" y="6.5" width="24" height="19" rx="3" stroke="currentColor" stroke-width="1.7"/><path d="M4 20.5l6.5-6 5.5 5 4-3.5 8 7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="11.5" cy="12.5" r="1.8" fill="currentColor"/></svg>
                  <b>把题目图片拖到这里</b><i>或点击选择文件</i></span>`}
         </div>
-        <details class="tpl-side-card is-sunken" open>
-          <summary>题干</summary>
-          <p>${this.esc(p.question || '')}</p>
-        </details>
         <button type="button" class="tpl-side-link" onclick="Tpl.openSmallLearn(-1)">
           <span class="tpl-side-link-ico">${this.LIB_ICON}</span>
           <span class="tpl-side-link-body"><b>${this.esc(p.sectionName || '本段')}句型库</b><i>${n} 个句式，随时翻回去看</i></span>
