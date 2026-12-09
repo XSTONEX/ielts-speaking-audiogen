@@ -120,11 +120,11 @@ function readFlags([hostSel, LEAKS]) {
       info: document.getElementById('sideInfoCard').hidden,
       redoCard: document.getElementById('redoCard').hidden,
       main: document.getElementById('sideMainCard').hidden,
-      trans: document.getElementById('toggleTransBtn').hidden,
+      trans: !document.getElementById('toggleTransBtn').hidden,   // 2026-12-08 起错题标注没开原文时也露出「显示译文」（管题目译文）
       script: !document.getElementById('scriptBtn').hidden && document.getElementById('scriptBtn').getAttribute('aria-pressed') === 'false',
       grid: document.getElementById('detailGrid').className,
     }));
-    check('opens on 错题标注: transcript hidden, paper on the left, 错题标注 card on the right', p0.on === 'flag' && p0.pressed === 'true' && p0.lyrics && p0.paper && p0.flagCard && p0.info && p0.redoCard && p0.main && p0.trans && p0.script && /is-flag/.test(p0.grid) && /is-paper/.test(p0.grid) && !/is-redo/.test(p0.grid), p0);
+    check('opens on 错题标注: transcript hidden, paper on the left, 错题标注 card on the right, 显示译文 still there', p0.on === 'flag' && p0.pressed === 'true' && p0.lyrics && p0.paper && p0.flagCard && p0.info && p0.redoCard && p0.main && p0.trans && p0.script && /is-flag/.test(p0.grid) && /is-paper/.test(p0.grid) && !/is-redo/.test(p0.grid), p0);
     const f = await page.evaluate(readFlags, ['#paperQs', LEAKS]);
     check('no answers, your answers, colours or explanations anywhere', f.leaks === 0 && !f.explain, { leaks: f.leakList, explain: f.explain });
     check('answer words and your old answers are not on the paper', !/\b(twelve|passport|mill|hill|seven)\b/i.test(f.text) && !/\b12\b/.test(f.text.replace(/Questions? \d+[–-]\d+/g, '')), f.text.slice(0, 300));

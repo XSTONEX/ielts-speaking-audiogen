@@ -439,7 +439,7 @@ async function testDetail(browser) {
   await page.click('#playBtn'); await sleep(100);
   if (!(await audioState(page)).paused) await page.click('#playBtn');
   await page.mouse.click((vr2.x0 + vr2.x1) / 2, vr2.y);
-  await sleep(200);
+  await sleep(450);   // 2026-12-08 起鼠标点生词等 0.28 秒再开面板（双击 / 三击是在查词）
   check('click vocab → view popover', await visible(page, '#vpViewMode') && (await page.textContent('#vpMeaning')).includes('free'));
   await shot(page, 'detail-vocab-view-light');
   await page.click('#vpViewMode button:has-text("改释义")');

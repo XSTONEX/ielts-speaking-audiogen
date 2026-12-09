@@ -26,6 +26,10 @@ export https_proxy=http://127.0.0.1:9 http_proxy=http://127.0.0.1:9 all_proxy=ht
 export NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
 export DEER_API_KEY= WILDAPI_API_KEY= GROQ_API_KEY= SILICONFLOW_API_KEY= GEMINI_API_KEY= OPENAI_API_KEY= DEEPSEEK_API_KEY=
 export PYTHONDONTWRITEBYTECODE=1
+# 三击查词 / 题目译文的检查：LR_FAKE_DEEPSEEK=<端口> 时连本机的 fake_deepseek.py（只回编的释义和译文）
+if [ -n "${LR_FAKE_DEEPSEEK:-}" ]; then
+  export DEEPSEEK_API_KEY=e2e-fake DEEPSEEK_BASE_URL="http://127.0.0.1:${LR_FAKE_DEEPSEEK}"
+fi
 
 cd "$SB"
 exec "$PYTHON" -c "from app import app; app.run(port=$PORT, debug=False, threaded=True)"

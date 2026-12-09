@@ -31,12 +31,13 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png">
   <link rel="stylesheet" href="/static/theme.css?v=20261103a">
   <link rel="stylesheet" href="/static/plain.css?v=20261103a">
-  <link rel="stylesheet" href="/static/listening.css?v=20261108c">
+  <link rel="stylesheet" href="/static/listening.css?v=20261208a">
   <script src="/static/theme.js?v=20261103a"></script>
   <script src="/static/api-client.js?v=20260919" defer></script>
   <script src="/static/auth.js?v=20260927" defer></script>
   <script src="/static/ui-feedback.js?v=20260919" defer></script>
   <script src="/static/app-shell.js?v=20261103a" defer></script>
+  <script src="/static/word-pronunciation.js?v=20261103b" defer></script>
 </head>
 <body class="theme-page page-listening ui-plain">
 
@@ -144,6 +145,7 @@
             <span id="paperFlag" class="lr-paper__flag"></span>
             <span id="paperProg" class="lr-paper__prog ui-num"></span>
             <span class="lr-spacer"></span>
+            <span class="lk-zhstate" role="status" hidden></span>
             <button class="lr-linkbtn lr-paper__script" type="button" onclick="toggleScript(true)">显示原文</button>
             <span id="paperJump" class="lr-paper__jump" role="group" aria-label="错的题，点一题跳过去"></span>
             <button class="ui-btn ui-btn--sm lr-paper__card lr-ponly" type="button" onclick="setPtab('side')">答题卡</button>
@@ -261,7 +263,7 @@
         <button class="ui-seg__btn speed-btn" type="button" data-rate="1.2" onclick="setSpeed(1.2)">1.2×</button>
         <button class="ui-seg__btn speed-btn" type="button" data-rate="1.5" onclick="setSpeed(1.5)">1.5×</button>
       </div>
-      <span class="lr-keys"><span class="lr-kbd">空格</span> 播放 / 暂停 <span class="lr-kbd">←</span><span class="lr-kbd">→</span> 3 秒</span>
+      <span class="lr-keys"><span class="lr-kbd">空格</span> 播放 / 暂停 <span class="lr-kbd">←</span><span class="lr-kbd">→</span> 3 秒<span class="lk-key3"><span class="lr-kbd">三击</span> 单词：AI 释义</span></span>
     </div>
   </footer>
 
@@ -365,15 +367,17 @@
   <!-- ==================== 选中文字后的小工具条 ==================== -->
   <div id="selectionToolbar" class="lr-pop" role="toolbar" aria-label="给选中的文字" hidden>
     <span id="selQuote" class="lr-pop__quote lr-ponly"></span>
-    <button id="selVocabBtn" class="lr-pop__btn" type="button"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>释义</button>
-    <span class="lr-pop__sep"></span>
+    <button id="selAiBtn" class="lr-pop__btn lr-pop__btn--ai" type="button" title="让 AI 按这句话的语境写释义，直接记进生词（电脑上三击单词也一样）"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>AI 释义</button>
+    <button id="selVocabBtn" class="lr-pop__btn" type="button" title="自己写释义"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>写释义</button>
+    <span id="selNoteSep" class="lr-pop__sep"></span>
     <button id="selNoteBtn" class="lr-pop__btn" type="button"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>笔记</button>
-    <button id="selCancelBtn" class="lr-pop__btn lr-pop__x lr-ponly" type="button" aria-label="取消选中">取消</button>
+    <button id="selCancelBtn" class="lr-pop__btn lr-pop__x lr-ponly" type="button" aria-label="取消选中"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
   </div>
 
   <!-- ==================== 生词面板：加释义 / 看释义 / 改释义 ==================== -->
   <div id="vocabPopover" class="lr-panel" role="dialog" aria-label="生词释义" hidden>
     <div id="vpWord" class="lr-panel__quote"></div>
+    <div id="vpWhere" class="lr-panel__where" style="display: none;"></div>
     <div id="vpAddMode" style="display: flex; flex-direction: column; gap: 12px;">
       <label class="ui-field"><span class="ui-field__label">中文释义</span><input id="vpInput" class="ui-input" placeholder="输入中文释义" enterkeyhint="done" /></label>
       <div class="lr-panel__foot"><span class="lr-meta lr-kbdhint">回车保存</span><button class="ui-btn ui-btn--sm" type="button" onclick="hideVocabPopover()">取消</button><button class="ui-btn ui-btn--sm ui-btn--primary" type="button" onclick="saveVocab()">保存</button></div>
@@ -595,8 +599,10 @@ async function maybeDeepLinkFromUrl() {
   const st = history.state;
   const pushed = !!(st && st.lr === 'detail' && st.pid === pid && st.pushed);
   history.replaceState({ lr: 'detail', pid, pushed }, '', projectUrl(pid));
-  await openProject(pid, { fromHistory: true, answers: params.get('seg') !== null });
+  await openProject(pid, { fromHistory: true, answers: params.get('seg') !== null || params.get('q') !== null });
   if (state.view !== 'detail') { history.replaceState({ lr: 'list' }, '', '/listening_review'); return; } // openProject bailed (still processing / error)
+  // 听力笔记本里题目上的生词「去原文」：?q=题号，打开那道题
+  if (params.get('q') !== null) { jumpToQuestion(params.get('q')); return; }
   const segParam = params.get('seg');
   if (segParam === null) return;
   const segId = parseInt(segParam);
@@ -1267,6 +1273,7 @@ async function openProject(id, { fromHistory = false, answers = false } = {}) {
   state.ptabScroll = {};
   state.activeSegmentId = -1;
   state.pickerSeg = null;
+  state.zhState = null;
   // 上次重做到一半就离开的，回来接着做；别的时候导入的篇都先开「错题标注」
   const draft = state.exam ? readDraft(id) : null;
   state.mode = draft && draft.active ? 'redo' : state.exam && !answers ? 'flag' : 'answers';
@@ -1294,6 +1301,8 @@ async function openProject(id, { fromHistory = false, answers = false } = {}) {
   syncLoopBtn();
   // 手机：重做到一半 / 错题标注时回来、原文藏着的，直接打开题目页签
   if (state.mode !== 'answers' && !state.showScript) setPtab('questions');
+  // 题目译文：还没有的（以前导入的篇第一次打开、新导入的篇）现在补上
+  if (state.exam) ensureQuestionZh();
 }
 
 function renderDetailMeta() {
@@ -1346,6 +1355,7 @@ function backToList({ fromHistory = false } = {}) {
 function toggleTranslations() {
   state.showTranslations = !state.showTranslations;
   document.getElementById('lyricsContainer').classList.toggle('lr-hide-zh', !state.showTranslations);
+  qHosts.forEach(h => h.classList.toggle('lr-hide-zh', !state.showTranslations));   // 题目译文也跟着
   const btn = document.getElementById('toggleTransBtn');
   btn.classList.toggle('ui-btn--soft', state.showTranslations);
   btn.setAttribute('aria-pressed', state.showTranslations ? 'true' : 'false');
@@ -1691,7 +1701,7 @@ lyricsContainer.addEventListener('click', (e) => {
   if (noteEl) {
     e.stopPropagation();
     if (hasTextSelection()) return; // user was selecting
-    openNoteView(noteEl);
+    deferTextClick(e, () => openNoteView(noteEl));   // 鼠标等一下再开：三击笔记里的词是在查词
     return;
   }
 
@@ -1700,13 +1710,15 @@ lyricsContainer.addEventListener('click', (e) => {
   if (annotEl) {
     e.stopPropagation();
     if (hasTextSelection()) return; // user was selecting
-    beginVocabAudioPause();
-    showViewPopover(annotEl);
+    // 鼠标等一下再开：双击 / 三击是在选词查词，不要先弹出面板
+    deferTextClick(e, () => { beginVocabAudioPause(); showViewPopover(annotEl); });
     return;
   }
 
   // Don't seek if user was selecting text
   if (hasTextSelection()) return;
+  // 双击 / 三击是在选词查词：第二、三下不再跳到这句播放（三击查完选区已经清掉了，光看选区挡不住）
+  if (e.detail > 1 && state.lastPointer !== 'touch') return;   // 手机上连着点两下句子还是照常跳
 
   const line = e.target.closest('.lr-line');
   if (line) { state.follow = true; seekToSegment(parseInt(line.dataset.segId)); }
@@ -1717,7 +1729,11 @@ document.addEventListener('pointerdown', (e) => { state.lastPointer = e.pointerT
 // Mouse: selection finished on mouseup → show the "释义 / 笔记" toolbar
 lyricsContainer.addEventListener('mouseup', (e) => {
   if (state.lastPointer === 'touch') return;
-  handleSelection(e.target.closest('.line-text'));
+  const lineText = e.target.closest('.line-text');
+  // 三击一个词：选区换成鼠标下的那个词，直接 AI 释义（见 tripleLookup）
+  if (e.detail === 3 && lineText) { state.pendingVocab = null; selectWordAt(e.clientX, e.clientY); }   // 别拿上一次留下的选区去查
+  handleSelection(lineText);
+  if (e.detail === 3 && lineText) tripleLookup();
 });
 
 // Touch: long-press selection never fires a useful mouseup, so watch selectionchange instead
@@ -1731,7 +1747,10 @@ document.addEventListener('selectionchange', () => {
     const node = sel.getRangeAt(0).startContainer;
     const el = node.nodeType === 1 ? node : node.parentElement;
     const lineText = el && el.closest ? el.closest('.line-text') : null;
-    if (lineText && lyricsContainer.contains(lineText)) handleSelection(lineText);
+    if (lineText && lyricsContainer.contains(lineText)) { handleSelection(lineText); return; }
+    // 题目栏里长按选词：一样出工具条（AI 释义 / 写释义）
+    const host = el && qHosts.find(h => h.contains(el));
+    if (host) handleQSelection(host);
   }, 450);
 });
 
@@ -1798,6 +1817,10 @@ function showSelectionToolbar(rect) {
   hideSelectionToolbar({ resumeAudio: false }); // clear any previous toolbar
   const tb = document.getElementById('selectionToolbar');
   document.getElementById('selQuote').textContent = state.pendingVocab ? state.pendingVocab.word : '';
+  // 题目上只记生词，不记笔记（笔记跟着字幕的句子走）
+  const onQuestion = !!(state.pendingVocab && state.pendingVocab.qk);
+  document.getElementById('selNoteBtn').style.display = onQuestion ? 'none' : '';
+  document.getElementById('selNoteSep').style.display = onQuestion ? 'none' : '';
   tb.hidden = false;
   updateFollowPill();
   const cx = rect.left + window.scrollX + rect.width / 2;
@@ -1846,6 +1869,7 @@ document.getElementById('selNoteBtn').addEventListener('click', (e) => {
   const rect = document.getElementById('selectionToolbar').getBoundingClientRect();
   hideSelectionToolbar({ resumeAudio: false });
   openNoteAdd(state.pendingVocab, rect);
+  state.pendingVocab = null;   // 已经交给笔记面板（notePending）
 });
 
 function setVocabMode(mode) {
@@ -1857,6 +1881,7 @@ function showAddPopover(word, rect) {
   beginVocabAudioPause();
   const pop = document.getElementById('vocabPopover');
   document.getElementById('vpWord').textContent = word;
+  setVocabWhere(state.pendingVocab && state.pendingVocab.qk);
   document.getElementById('vpInput').value = '';
   setVocabMode('edit');
   state.viewingAnnot = null;
@@ -1870,25 +1895,35 @@ function showAddPopover(word, rect) {
 }
 
 function showViewPopover(annotEl) {
-  const aid = annotEl.dataset.aid;
-  const segId = parseInt(annotEl.dataset.segId);
-  const annot = state.currentData?.vocab_annotations.find(a => a.id === aid);
-  if (!annot) return;
+  const annot = state.currentData?.vocab_annotations.find(a => a.id === annotEl.dataset.aid);
+  if (annot) showVocabView(annot, annotEl.getBoundingClientRect(), annotEl);
+}
 
+// 看一个生词的释义（字幕里、题目里的都是这个面板；题目上的多一行「第几题 · 哪里」）
+function showVocabView(annot, rect, el) {
   beginVocabAudioPause();
   hideSelectionToolbar({ resumeAudio: false });
   hideNotePopover({ resumeAudio: false });
   const pop = document.getElementById('vocabPopover');
   document.getElementById('vpWord').textContent = annot.word;
+  setVocabWhere(annot.qk, el);
   document.getElementById('vpMeaning').textContent = annot.meaning;
   setVocabMode('view');
-  state.viewingAnnot = { id: aid, segmentId: segId };
+  state.viewingAnnot = { id: annot.id, segmentId: annot.segment_id, qk: annot.qk || null };
   state.editingAnnot = null;
   state.pendingVocab = null;
 
   pop.hidden = false;
-  positionPopover(pop, annotEl.getBoundingClientRect());
+  positionPopover(pop, rect);
   openPanelLayer('vocab');
+}
+
+function setVocabWhere(qk, el) {
+  const box = document.getElementById('vpWhere');
+  if (!qk) { box.style.display = 'none'; box.textContent = ''; return; }
+  const w = qkWhere(qk, el);
+  box.innerHTML = `${w.num ? `<span class="lq-n">${esc(w.num)}</span>` : ''}${esc(w.label)}`;
+  box.style.display = '';
 }
 
 // 看释义 → 改释义（后端按 id 更新 meaning）
@@ -1937,16 +1972,18 @@ async function saveVocab() {
     payload = { id: a.id, segment_id: a.segment_id, word: a.word, meaning, start_offset: a.start_offset, end_offset: a.end_offset };
   } else if (state.pendingVocab) {
     const pv = state.pendingVocab;
-    payload = { segment_id: pv.segmentId, word: pv.word, meaning, start_offset: pv.startOffset, end_offset: pv.endOffset };
+    payload = { word: pv.word, meaning, start_offset: pv.startOffset, end_offset: pv.endOffset };
+    if (pv.qk) payload.qk = pv.qk; else payload.segment_id = pv.segmentId;
   } else {
     return;
   }
-  const r = await API.put(`/api/listening_review/project/${state.currentProject.id}/vocab`, payload);
+  const onQuestion = !!(payload.qk || (state.editingAnnot && state.editingAnnot.qk));
+  let r;
+  try { r = await API.put(`/api/listening_review/project/${state.currentProject.id}/vocab`, payload); }
+  catch (e) { r = { error: e.message || '保存失败' }; }
   if (r.success && r.data) {
     state.currentData = r.data;
-    renderLyrics();
-    refreshNotesView();
-    updateNotesButton();
+    refreshAnnotations(onQuestion);
     showToast(payload.id ? '释义已更新' : '生词已保存', 'success');
   } else if (r.error) {
     showToast(r.error, 'error');
@@ -1956,15 +1993,26 @@ async function saveVocab() {
 
 async function deleteVocab() {
   if (!state.viewingAnnot) return;
-  const r = await API.del(`/api/listening_review/project/${state.currentProject.id}/vocab/${state.viewingAnnot.id}`);
+  const onQuestion = !!state.viewingAnnot.qk;
+  let r;
+  try { r = await API.del(`/api/listening_review/project/${state.currentProject.id}/vocab/${state.viewingAnnot.id}`); }
+  catch (e) { r = { error: e.message || '删除失败' }; }
   if (r.success && r.data) {
     state.currentData = r.data;
-    renderLyrics();
-    refreshNotesView();
-    updateNotesButton();
+    refreshAnnotations(onQuestion);
     showToast('生词已删除');
+  } else if (r.error) {
+    showToast(r.error, 'error');
   }
   hideVocabPopover();
+}
+
+// 生词变了：字幕重画；题目上的生词变了题目栏也重画（重新作答时题目栏不画生词，不动它，免得打断作答）
+function refreshAnnotations(questions) {
+  renderLyrics();
+  if (questions && state.exam && state.mode !== 'redo') renderQuestions();
+  refreshNotesView();
+  updateNotesButton();
 }
 
 document.getElementById('vpInput').addEventListener('keydown', (e) => {
@@ -1978,7 +2026,8 @@ document.addEventListener('mousedown', (e) => {
   const npop    = document.getElementById('notePopover');
   const toolbar = document.getElementById('selectionToolbar');
   // 点的是播放键：只收起浮层，播放交给按钮自己（否则先自动恢复播放、再被按钮暂停）
-  const resumeAudio = !e.target.closest('#playBtn');
+  // 双击 / 三击的第二、三下：还在选词查词，别让音频先放一下又停
+  const resumeAudio = !e.target.closest('#playBtn') && e.detail < 2;
 
   if (!vpop.hidden && !vpop.contains(e.target)) { hideVocabPopover({ resumeAudio }); return; }
   if (!npop.hidden && !npop.contains(e.target)) { hideNotePopover({ resumeAudio }); return; }
@@ -2165,6 +2214,18 @@ function renderNotesView() {
   (state.currentData.segments || []).forEach(s => { segMap[s.id] = s; });
 
   const mk = (kind, a) => {
+    if (a.qk) {
+      // 题目上的生词：句子是那段题目文字，排在那道题出处的时间上（没有出处排最后）
+      const where = qkWhere(a.qk);
+      const s = qkSentence(a);
+      const q = examQuestions().find(x => x.q.num === where.num);
+      const segs = q ? evidenceSegs(q.q) : [];
+      return {
+        kind, id: a.id, segId: null, qk: a.qk, qnum: where.num,
+        quote: a.word, body: a.meaning, startOff: s.start, endOff: s.end,
+        start: segs.length ? Math.min(...segs.map(x => x.start)) : Infinity, sentence: s.text
+      };
+    }
     const seg = segMap[a.segment_id] || {};
     return {
       kind, id: a.id, segId: a.segment_id,
@@ -2185,7 +2246,7 @@ function renderNotesView() {
 
   if (items.length === 0) {
     const tip = f === 'vocab' ? '还没有生词' : f === 'note' ? '还没有笔记' : '还没有笔记和生词';
-    body.innerHTML = `<div class="ui-empty"><p class="ui-empty__title">${tip}</p><p class="ui-empty__text">在左边字幕里选中词或句子，就能加释义或写笔记。</p></div>`;
+    body.innerHTML = `<div class="ui-empty"><p class="ui-empty__title">${tip}</p><p class="ui-empty__text">在字幕里选中词或句子，就能加释义或写笔记；电脑上三击一个词，AI 直接写好释义。</p></div>`;
     return;
   }
 
@@ -2195,7 +2256,9 @@ function renderNotesView() {
     const what = isNote ? '这条笔记' : '这个生词';
     return `
       <article class="lr-entry">
-        <div class="lr-entry__top">${tag}<button class="lr-entry__time" type="button" data-act="jump" data-seg-id="${it.segId}" aria-label="跳到 ${formatTime(it.start)}">${formatTime(it.start)}</button>
+        <div class="lr-entry__top">${tag}${it.qk
+          ? `<button class="lr-entry__time" type="button" data-act="qjump" data-q="${esc(it.qnum || '')}" aria-label="跳到第 ${esc(it.qnum || '')} 题">${it.qnum ? `第 ${esc(it.qnum)} 题` : '题目'}</button>`
+          : `<button class="lr-entry__time" type="button" data-act="jump" data-seg-id="${it.segId}" aria-label="跳到 ${formatTime(it.start)}">${formatTime(it.start)}</button>`}
           <div class="lr-entry__acts">
             <button class="lr-icon" type="button" data-act="edit" data-kind="${it.kind}" data-id="${esc(it.id)}" aria-label="${isNote ? '编辑这条笔记' : '改这个生词的释义'}">${ICONS.edit}</button>
             <button class="lr-icon lr-icon--danger" type="button" data-act="delete" data-kind="${it.kind}" data-id="${esc(it.id)}" aria-label="删除${what}">${ICONS.trash}</button>
@@ -2211,6 +2274,7 @@ document.getElementById('notesViewBody').addEventListener('click', (e) => {
   const btn = e.target.closest('[data-act]');
   if (!btn) return;
   if (btn.dataset.act === 'jump') jumpToNote(parseInt(btn.dataset.segId));
+  else if (btn.dataset.act === 'qjump') { if (isDrawerMode()) toggleSide(false); jumpToQuestion(btn.dataset.q); }
   else if (btn.dataset.act === 'edit') {
     if (btn.dataset.kind === 'note') editNoteFromView(btn.dataset.id);
     else editVocabFromView(btn.dataset.id);
@@ -2242,6 +2306,21 @@ function editNoteFromView(noteId) {
 }
 
 function editVocabFromView(vocabId) {
+  const annot = (state.currentData?.vocab_annotations || []).find(a => a.id === vocabId);
+  if (!annot) return;
+  if (annot.qk) {
+    // 题目上的生词：先跳到那道题，题目栏里画着就在词上开面板，没画（重新作答）就在这一条上开
+    const btn = document.querySelector(`#notesViewBody [data-act="edit"][data-id="${CSS.escape(vocabId)}"]`);
+    const rect = btn ? btn.getBoundingClientRect() : { left: 0, top: 80, width: 0, bottom: 80 };
+    const num = qkWhere(annot.qk).num;
+    if (num !== null && state.mode !== 'redo') { if (isDrawerMode()) toggleSide(false); jumpToQuestion(num); }
+    setTimeout(() => {
+      const el = [...document.querySelectorAll(`.lr-vocab[data-aid="${CSS.escape(vocabId)}"]`)].find(x => x.offsetParent !== null);
+      showVocabView(annot, el ? el.getBoundingClientRect() : rect, el);
+      editVocabMeaning();
+    }, num !== null && state.mode !== 'redo' ? 380 : 0);
+    return;
+  }
   const el = document.querySelector(`.lr-vocab[data-aid="${CSS.escape(vocabId)}"]`);
   if (!el) return;
   scrollThen(el, () => { showViewPopover(el); editVocabMeaning(); });
@@ -2251,13 +2330,15 @@ async function deleteFromView(kind, id) {
   const url = kind === 'note'
     ? `/api/listening_review/project/${state.currentProject.id}/note/${id}`
     : `/api/listening_review/project/${state.currentProject.id}/vocab/${id}`;
-  const r = await API.del(url);
+  const onQuestion = kind !== 'note' && !!((state.currentData?.vocab_annotations || []).find(a => a.id === id) || {}).qk;
+  let r;
+  try { r = await API.del(url); } catch (e) { r = { error: e.message || '删除失败' }; }
   if (r.success && r.data) {
     state.currentData = r.data;
-    renderLyrics();
-    renderNotesView();
-    updateNotesButton();
+    refreshAnnotations(onQuestion);
     showToast('已删除');
+  } else if (r.error) {
+    showToast(r.error, 'error');
   }
 }
 
@@ -2602,12 +2683,12 @@ function qxHtml(q, labels, multi) {
   </div>`;
 }
 
-function reviewOptHtml(o, cls, tag, om) {
-  return `<li><div class="lq-opt${cls}"><span class="lq-opt__k">${esc(o.key)}</span><span class="lq-opt__t">${hlText(o.text, om)}</span><span class="lq-opt__tag">${tag}</span></div></li>`;
+function reviewOptHtml(o, cls, tag, om, qk) {
+  return `<li><div class="lq-opt${cls}"><span class="lq-opt__k">${esc(o.key)}</span><span class="lq-opt__t">${qkSpan(qk, o.text, 0, om)}${zhLine(o.text)}</span><span class="lq-opt__tag">${tag}</span></div></li>`;
 }
 
 // 单选的答案：你选错的红底划掉，正确的绿底；点题干展开解析
-function choiceHtml(q, gmarks) {
+function choiceHtml(q, gmarks, gi) {
   const a = answerOf(q.num);
   const sel = q.num === state.selQ;
   const right = keysOf(q.answer, q.options), mine = keysOf(a.user, q.options);
@@ -2616,11 +2697,11 @@ function choiceHtml(q, gmarks) {
     const isR = right.has(k), isM = mine.has(k);
     const cls = isM ? (isR ? ' is-right' : ' is-wrong') : isR ? ' is-right' : '';
     const tag = isM ? (isR ? '你选 · 对' : '你选') : isR ? (a.state ? '正确答案' : '答案') : '';
-    return reviewOptHtml(o, cls, tag, gmarks.filter(m => m.q === q.num && m.o === o.key));
+    return reviewOptHtml(o, cls, tag, gmarks.filter(m => m.q === q.num && m.o === o.key), `g${gi}.q${q.num}.${o.key}`);
   }).join('');
   const stemMarks = gmarks.filter(m => m.q === q.num && !m.o);
   return `<div class="lq-q"><span class="lq-n${ansCls(a.state)}" data-q="${esc(q.num)}">${esc(q.num)}</span>
-    <div class="lq-q__stem${sel ? ' is-sel' : ''}" role="button" tabindex="0" data-q="${esc(q.num)}" aria-expanded="${sel}">${hlText(q.text, stemMarks)}</div>
+    <div class="lq-q__stem${sel ? ' is-sel' : ''}" role="button" tabindex="0" data-q="${esc(q.num)}" aria-expanded="${sel}">${qkSpan(`g${gi}.q${q.num}`, q.text, 0, stemMarks)}${zhLine(blankStem(q))}</div>
     <div class="lq-q__body"><ul class="lq-opts is-review">${opts}</ul>${sel ? qxHtml(q) : ''}</div></div>`;
 }
 
@@ -2630,22 +2711,23 @@ function hlPart(text, marks, offset) {
 }
 
 // 没有排版的填空题：句子里有 ____ 就把空放进句子；问句（简答题）空单独一行
-function textRowReviewHtml(q, gmarks) {
+function textRowReviewHtml(q, gmarks, gi) {
   const sel = q.num === state.selQ;
   const text = String(q.text || '');
   const marks = gmarks.filter(m => m.q === q.num && !m.o);
   const m = /_{2,}/.exec(text);
   const qx = sel ? qxHtml(q) : '';
+  const key = `g${gi}.q${q.num}`;
   if (!m && /\?\s*$/.test(text)) {
     const a = answerOf(q.num);
     return `<div class="lq-q"><span class="lq-n${ansCls(a.state)}" data-q="${esc(q.num)}">${esc(q.num)}</span>
-      <div class="lq-q__stem${sel ? ' is-sel' : ''}" role="button" tabindex="0" data-q="${esc(q.num)}" aria-expanded="${sel}">${hlText(text, marks)}</div>
+      <div class="lq-q__stem${sel ? ' is-sel' : ''}" role="button" tabindex="0" data-q="${esc(q.num)}" aria-expanded="${sel}">${qkSpan(key, text, 0, marks)}${zhLine(blankStem(q))}</div>
       <div class="lq-q__body">${gapReviewHtml(q, { nonum: true, block: true })}${qx}</div></div>`;
   }
   const body = m
-    ? `${hlPart(text.slice(0, m.index), marks, 0)}${gapReviewHtml(q)}${hlPart(text.slice(m.index + m[0].length), marks, m.index + m[0].length)}`
-    : `${hlText(text, marks)} ${gapReviewHtml(q)}`;
-  return `<div class="lq-line" data-q="${esc(q.num)}">${body}</div>${qx}`;
+    ? `${qkSpan(key, text.slice(0, m.index), 0, marks)}${gapReviewHtml(q)}${qkSpan(key, text.slice(m.index + m[0].length), m.index + m[0].length, shiftMarks(marks, m.index + m[0].length))}`
+    : `${qkSpan(key, text, 0, marks)} ${gapReviewHtml(q)}`;
+  return `<div class="lq-line" data-q="${esc(q.num)}">${body}${zhLine(blankStem(q))}</div>${qx}`;
 }
 
 // 多选题（Choose TWO letters）：几个题号共用一份选项，按组显示；字母不分先后
@@ -2657,7 +2739,7 @@ function multiUnits(g) {
 }
 
 // 多选题的答案：托盘里每个题号填了什么（错的划掉、后面跟漏掉的那个），选项对的绿、错的红、漏选的绿色虚线
-function multiHtml(g, unit, gmarks) {
+function multiHtml(g, unit, gmarks, gi) {
   const qs = unit.qs, opts = qs[0].options || [];
   const right = new Set(), mine = new Set();
   qs.forEach(q => {
@@ -2673,7 +2755,7 @@ function multiHtml(g, unit, gmarks) {
     if (isM) { cls = isR ? ' is-right' : ' is-wrong'; tag = isR ? '你选 · 对' : '你选'; }
     else if (isR && mine.size) { cls = ' is-miss'; tag = '漏选'; }
     else if (isR) { cls = ' is-right'; tag = answered ? '正确答案' : '答案'; }
-    return reviewOptHtml(o, cls, tag, gmarks.filter(m => unit.nums.includes(m.q) && m.o === o.key));
+    return reviewOptHtml(o, cls, tag, gmarks.filter(m => unit.nums.includes(m.q) && m.o === o.key), `g${gi}.q${qs[0].num}.${o.key}`);
   }).join('');
   const missed = [...right].filter(k => !mine.has(k)).sort();
   let slots;
@@ -2701,7 +2783,7 @@ function multiHtml(g, unit, gmarks) {
   const nums = qs.map(q => `<span class="lq-n${ansCls(answerOf(q.num).state)}" data-q="${esc(q.num)}">${esc(q.num)}</span>`).join('');
   const multi = { answered, mine: [...mine].sort(), right: [...right].sort(), allRight: qs.every(q => answerOf(q.num).state === 'right') };
   return `<div class="lq-q"><span class="lq-nums">${nums}</span>
-    <div class="lq-q__stem${selQ ? ' is-sel' : ''}" role="button" tabindex="0" data-q="${esc(qs[0].num)}" aria-expanded="${!!selQ}">${hlText(stemQ.text, stemMarks)}</div>
+    <div class="lq-q__stem${selQ ? ' is-sel' : ''}" role="button" tabindex="0" data-q="${esc(qs[0].num)}" aria-expanded="${!!selQ}">${qkSpan(`g${gi}.q${stemQ.num}`, stemQ.text, 0, stemMarks)}${zhLine(blankStem(stemQ))}</div>
     <div class="lq-q__body"><div class="lq-tray"><span>${trayLabel}</span>${slots}</div><ul class="lq-opts lq-opts--multi is-review">${items}</ul>${selQ ? qxHtml(selQ, null, multi) : ''}</div></div>`;
 }
 
@@ -2725,13 +2807,18 @@ function mapWrapHtml(g, inner) {
 function bankHtml(g, gi, used) {
   const bank = groupBank(g);
   if (!bank.length) return '';
-  return `<div class="lq-bank" data-bank="${gi}">${bankItemsHtml(bank, used || {})}</div>`;
+  // 选项框的块名：题组自己的选项框是 g<组>.o<字母>；没有的话用的是第一题的选项 g<组>.q<题号>.<字母>
+  const own = !!(g.options && g.options.length);
+  const q0 = g.questions[0] || {};
+  const keyOf = o => own ? `g${gi}.o${o.key}` : `g${gi}.q${q0.num}.${o.key}`;
+  return `<div class="lq-bank" data-bank="${gi}">${bankItemsHtml(bank, used || {}, keyOf)}</div>`;
 }
 
-function bankItemsHtml(bank, used) {
+function bankItemsHtml(bank, used, keyOf) {
   return bank.map(o => {
     const u = used[String(o.key).toUpperCase()] || [];
-    return `<div class="lq-bank__item${u.length ? ' is-used' : ''}"><span class="lq-bank__k">${esc(o.key)}</span><span class="lq-bank__t">${esc(o.text)}</span><span class="lq-bank__used">${u.map(n => `<span class="lq-n is-done">${esc(n)}</span>`).join('')}</span></div>`;
+    const text = keyOf ? `${qkSpan(keyOf(o), o.text)}${zhLine(o.text)}` : esc(o.text);
+    return `<div class="lq-bank__item${u.length ? ' is-used' : ''}"><span class="lq-bank__k">${esc(o.key)}</span><span class="lq-bank__t">${text}</span><span class="lq-bank__used">${u.map(n => `<span class="lq-n is-done">${esc(n)}</span>`).join('')}</span></div>`;
   }).join('');
 }
 
@@ -2741,9 +2828,9 @@ function gridLetters(g, qs) {
 }
 
 // 配对 / 地图的答案：答题纸式表格，实心绿 = 正确答案，红圈划掉 = 你选错的，绿色虚线圈 = 没答
-function gridReviewHtml(g, qs, gmarks) {
+function gridReviewHtml(g, qs, gmarks, gi) {
   const letters = gridLetters(g, qs);
-  if (!letters.length) return qs.map(q => textRowReviewHtml(q, gmarks)).join('');
+  if (!letters.length) return qs.map(q => textRowReviewHtml(q, gmarks, gi)).join('');
   const head = `<tr><th scope="col">${g.kind === 'map' ? '位置' : '题目'}</th>${letters.map(o => `<th scope="col"${o.text ? ` title="${esc(o.text)}"` : ''}>${esc(o.key)}</th>`).join('')}</tr>`;
   const rows = qs.map(q => {
     const a = answerOf(q.num);
@@ -2760,7 +2847,7 @@ function gridReviewHtml(g, qs, gmarks) {
     const you = [...mine].sort().join('、') || String(a.user || '').trim();
     const label = a.state === 'right' ? `${rk}，答对` : a.state ? (you ? `你选 ${you}，正确是 ${rk}` : `没答，正确是 ${rk}`) : `答案 ${rk}`;
     const stemMarks = gmarks.filter(m => m.q === q.num && !m.o);
-    let row = `<tr class="lq-grid__row${sel ? ' is-sel' : ''}" data-q="${esc(q.num)}"><td><span class="lq-grid__item" role="button" tabindex="0" data-q="${esc(q.num)}" aria-expanded="${sel}" aria-label="第 ${esc(q.num)} 题 ${esc(q.text)}：${esc(label)}"><span class="lq-n${ansCls(a.state)}">${esc(q.num)}</span><span>${hlText(q.text, stemMarks)}</span></span></td>${cells}</tr>`;
+    let row = `<tr class="lq-grid__row${sel ? ' is-sel' : ''}" data-q="${esc(q.num)}"><td><span class="lq-grid__item" role="button" tabindex="0" data-q="${esc(q.num)}" aria-expanded="${sel}" aria-label="第 ${esc(q.num)} 题 ${esc(q.text)}：${esc(label)}"><span class="lq-n${ansCls(a.state)}">${esc(q.num)}</span><span>${qkSpan(`g${gi}.q${q.num}`, q.text, 0, stemMarks)}${zhLine(blankStem(q))}</span></span></td>${cells}</tr>`;
     if (sel) row += `<tr class="lq-grid__qx"><td colspan="${letters.length + 1}">${qxHtml(q)}</td></tr>`;
     return row;
   }).join('');
@@ -2773,13 +2860,13 @@ function groupHtml(g, gi, gmarks) {
   if (g.instruction_html) html += `<div class="lr-qs__inst">${g.instruction_html}</div>`;
   const mapGrid = g.kind === 'map' && !g.content_html;
   if (g.image && !mapGrid) html += groupImageHtml(g);
-  if (g.title) html += `<p class="lr-qs__title">${esc(g.title)}</p>`;
+  if (g.title) html += `<p class="lr-qs__title">${qkSpan(`g${gi}.title`, g.title)}</p>${zhLine(g.title, ' lq-zh--title')}`;
   if (g.kind === 'match') html += bankHtml(g, gi);
-  if (g.content_html) html += `<div class="lr-qs__content" data-g="${gi}">${g.content_html}</div>`;
-  else if (g.kind === 'multi') html += multiUnits(g).map(u => multiHtml(g, u, gmarks)).join('');
-  else if (g.kind === 'choice' || g.kind === 'judge') html += g.questions.map(q => choiceHtml(q, gmarks)).join('');
-  else if (g.kind === 'match' || g.kind === 'map') html += mapWrapHtml(mapGrid ? g : {}, gridReviewHtml(g, g.questions, gmarks));
-  else html += g.questions.map(q => textRowReviewHtml(q, gmarks)).join('');
+  if (g.content_html) html += `<div class="lr-qs__content" data-g="${gi}" data-qk="g${gi}.layout">${g.content_html}</div>`;
+  else if (g.kind === 'multi') html += multiUnits(g).map(u => multiHtml(g, u, gmarks, gi)).join('');
+  else if (g.kind === 'choice' || g.kind === 'judge') html += g.questions.map(q => choiceHtml(q, gmarks, gi)).join('');
+  else if (g.kind === 'match' || g.kind === 'map') html += mapWrapHtml(mapGrid ? g : {}, gridReviewHtml(g, g.questions, gmarks, gi));
+  else html += g.questions.map(q => textRowReviewHtml(q, gmarks, gi)).join('');
   return html + '</div>';
 }
 
@@ -2797,8 +2884,10 @@ function wrapTables(box) {
 }
 
 // 题目版式（HTML）里的空格框换成填着答案的横线 / 字母槽，选中的题在那一行下面展开解析
-function fillContent(box, g, gmarks) {
+function fillContent(box, g, gmarks, gi) {
+  tagZhBlocks(box);   // 先认出每一行（空格框还在），译文最后插在这些行下面
   wrapMarks(box, gmarks.filter(m => !m.q));
+  wrapVocab(box, `g${gi}.layout`);
   const byNum = {};
   g.questions.forEach(q => { byNum[q.num] = q; });
   const letterKind = ['match', 'map', 'choice', 'multi'].includes(g.kind);
@@ -2815,8 +2904,9 @@ function fillContent(box, g, gmarks) {
   });
   // 版式里没有空格框的题，列在版式下面
   const rest = g.questions.filter(q => !placed.has(q.num));
-  if (rest.length) box.insertAdjacentHTML('beforeend', letterKind ? gridReviewHtml(g, rest, gmarks) : rest.map(q => textRowReviewHtml(q, gmarks)).join(''));
+  if (rest.length) box.insertAdjacentHTML('beforeend', letterKind ? gridReviewHtml(g, rest, gmarks, gi) : rest.map(q => textRowReviewHtml(q, gmarks, gi)).join(''));
   wrapTables(box);
+  insertZh(box);
   if (state.selQ === null || !placed.has(state.selQ)) return;
   const sq = CSS.escape(state.selQ);
   const chip = box.querySelector(`.lq-gap[data-q="${sq}"], .lq-slot[data-q="${sq}"]`);
@@ -2855,7 +2945,7 @@ function cellLabels(cell) {
   const table = row.closest('table');
   const text = el => {
     const c = el.cloneNode(true);
-    c.querySelectorAll('.lq-gap, .lq-slot').forEach(b => b.remove());
+    c.querySelectorAll('.lq-gap, .lq-slot, .lq-zh').forEach(b => b.remove());
     return c.textContent.replace(/\s+/g, ' ').trim();
   };
   const out = [];
@@ -2887,13 +2977,15 @@ function renderQuestions() {
     const sel = q.num === state.selQ;
     return `<button class="lr-qnum${stateCls(st)}${sel ? ' is-sel' : ''}" type="button" data-q="${esc(q.num)}" aria-pressed="${sel}" aria-label="第 ${esc(q.num)} 题${what ? '，' + what : ''}">${esc(q.num)}</button>`;
   }).join('');
-  const legend = att ? `<div class="lr-qs__legend"><span><i style="background: var(--w-ok-soft);"></i>答对</span><span><i style="background: var(--w-err);"></i>答错</span><span><i style="background: var(--w-big-track);"></i>没答</span>${marks.length ? '<span><i style="background: var(--w-hl-yellow);"></i>你做题时划的词</span>' : ''}</div>` : '';
+  const legend = `<div class="lr-qs__legend">${att ? `<span><i style="background: var(--w-ok-soft);"></i>答对</span><span><i style="background: var(--w-err);"></i>答错</span><span><i style="background: var(--w-big-track);"></i>没答</span>${marks.length ? '<span><i style="background: var(--w-hl-yellow);"></i>你做题时划的词</span>' : ''}` : ''}<span class="lk-zhstate" role="status" hidden></span></div>`;
   const groups = state.exam.groups.map((g, gi) => groupHtml(g, gi, marks.filter(m => m.g === gi))).join('');
   pane.innerHTML = `<div class="lr-qmap" role="group" aria-label="题号，点一题看出处和解析">${qmap}</div>${legend}<div class="lr-qs">${groups}</div>`;
   pane.querySelectorAll('.lr-qs__content').forEach(box => {
     const gi = +box.dataset.g;
-    fillContent(box, state.exam.groups[gi], marks.filter(m => m.g === gi));
+    fillContent(box, state.exam.groups[gi], marks.filter(m => m.g === gi), gi);
   });
+  pane.classList.toggle('lr-hide-zh', !state.showTranslations);
+  renderZhState();
   requestAnimationFrame(updateTableHints);
 }
 
@@ -2969,14 +3061,16 @@ function goToEvidence(num) {
 const questionsPaneEl = document.getElementById('questionsPane');
 questionsPaneEl.addEventListener('click', (e) => {
   if (state.mode === 'redo') return;   // 重做时的点击由 onRedoClick 管
-  if (state.mode === 'flag') { onFlagClick(e); return; }
+  if (qVocabClick(e)) return;
+  // 题目文字上的单击：电脑上等一下再算（双击 / 三击是在选词查词），见 deferTextClick
+  if (state.mode === 'flag') { deferTextClick(e, () => onFlagClick(e)); return; }
   const act = e.target.closest('[data-act]');
   if (act && act.dataset.act === 'q-play') { playEvidence(act.dataset.q); return; }
   if (act && act.dataset.act === 'q-script') { goToEvidence(act.dataset.q); return; }
   if (act && act.dataset.act === 'q-close') { selectQuestion(null); return; }
   if (e.target.closest('.lr-qx')) return;
   const hit = e.target.closest('[data-q]');
-  if (hit) selectQuestion(hit.dataset.q);
+  if (hit) deferTextClick(e, () => selectQuestion(hit.dataset.q));
 });
 questionsPaneEl.addEventListener('keydown', (e) => {
   if (state.mode !== 'answers') return;
@@ -3066,7 +3160,7 @@ function renderMode() {
   sb.classList.toggle('ui-btn--soft', state.showScript);
   sb.setAttribute('aria-pressed', state.showScript ? 'true' : 'false');
   document.getElementById('scriptCheck').style.display = state.showScript ? '' : 'none';
-  document.getElementById('toggleTransBtn').hidden = paper;
+  document.getElementById('toggleTransBtn').hidden = paper && redo;   // 错题标注没开原文时也要管题目译文
   const grid = document.getElementById('detailGrid');
   grid.classList.toggle('is-redo', redo);
   grid.classList.toggle('is-flag', flag);
@@ -3081,6 +3175,7 @@ function renderMode() {
   document.getElementById('attemptHint').textContent = flag ? ATTEMPT_HINT_FLAG : ATTEMPT_HINT;
   placePhoneBits();
   renderQuestions();
+  renderZhState();   // 「题目译文生成中」：重新作答时收起
   renderLyrics();
   renderRedoCard();
   syncRedoClock();
@@ -3358,6 +3453,7 @@ function flaggedNums() {
 
 // 哪些题能跳去听：对的错的都算，只要有出处句子（音频和字幕对不上、改成重新转录的就没有）
 let flagListen = new Set();
+let flagWrong = new Set();   // 错题标注时错的题号：题目译文里那个空也标红
 function flagListenNums() {
   const out = new Set();
   examQuestions().forEach(({ q }) => { if (evidenceSegs(q).length) out.add(q.num); });
@@ -3399,39 +3495,40 @@ function flagSlotHtml(q, wrong, nonum) {
 
 // 单选 / 多选：选项卡片只是看的；这组里有错的就整道题框起来，错的那个题号红；
 // 点整道题从原文那里听（一组里有错的从第一道错的听，没错的从第一道听）
-function flagPickHtml(nums, text, opts, multi, wrong) {
+function flagPickHtml(nums, text, opts, multi, wrong, keys) {
   const bad = nums.some(n => wrong.has(n));
   const target = nums.find(n => wrong.has(n) && flagListen.has(n)) || nums.find(n => flagListen.has(n));
   const chips = nums.length > 1 ? `<span class="lq-nums">${nums.map(n => flagChipHtml(n, wrong)).join('')}</span>` : flagChipHtml(nums[0], wrong);
-  const items = opts.map(o => `<li><div class="lq-opt"><span class="lq-opt__k">${esc(o.key)}</span><span class="lq-opt__t">${esc(o.text)}</span><span></span></div></li>`).join('');
+  const items = opts.map(o => `<li><div class="lq-opt"><span class="lq-opt__k">${esc(o.key)}</span><span class="lq-opt__t">${qkSpan(keys.opt(o), o.text)}${zhLine(o.text)}</span><span></span></div></li>`).join('');
   const sr = target ? flagSr(target, bad) : bad ? '<span class="lr-sr">（上次错了）</span>' : '';
   return `<div class="lq-q${bad ? ' is-flag' : ''}" data-nums="${esc(nums.join(' '))}"${target ? flagListenAttrs(target) : ''}>${chips}
-    <div class="lq-q__stem">${esc(text)}${target ? flagTagHtml(target) : ''}${sr}</div>
+    <div class="lq-q__stem">${qkSpan(keys.stem, text)}${target ? flagTagHtml(target) : ''}${sr}${zhLine(keys.zh)}</div>
     <div class="lq-q__body"><ul class="lq-opts${multi ? ' lq-opts--multi' : ''} is-look">${items}</ul></div></div>`;
 }
 
 // 配对 / 地图：答题纸表格，格子都空着；错的那一行浅红
-function flagGridHtml(g, qs, wrong) {
+function flagGridHtml(g, qs, wrong, gi) {
   const letters = gridLetters(g, qs);
-  if (!letters.length) return qs.map(q => flagTextRowHtml(q, wrong)).join('');
+  if (!letters.length) return qs.map(q => flagTextRowHtml(q, wrong, gi)).join('');
   const head = `<tr><th scope="col">${g.kind === 'map' ? '位置' : '题目'}</th>${letters.map(o => `<th scope="col"${o.text ? ` title="${esc(o.text)}"` : ''}>${esc(o.key)}</th>`).join('')}</tr>`;
   const rows = qs.map(q => {
     const bad = wrong.has(q.num);
     const ear = flagListen.has(q.num);
-    return `<tr${bad ? ' class="is-flag"' : ''} data-nums="${esc(q.num)}"${ear ? ` data-listen="${esc(q.num)}"` : ''}><td><span class="lq-grid__item"${ear ? flagListenAttrs(q.num) : ''}>${flagChipHtml(q.num, wrong)}<span>${esc(q.text)}${ear ? FLAG_PLAY : ''}${flagSr(q.num, bad)}</span></span></td>${letters.map(() => '<td><span class="lq-cell"></span></td>').join('')}</tr>`;
+    return `<tr${bad ? ' class="is-flag"' : ''} data-nums="${esc(q.num)}"${ear ? ` data-listen="${esc(q.num)}"` : ''}><td><span class="lq-grid__item"${ear ? flagListenAttrs(q.num) : ''}>${flagChipHtml(q.num, wrong)}<span>${qkSpan(`g${gi}.q${q.num}`, q.text)}${ear ? FLAG_PLAY : ''}${flagSr(q.num, bad)}${zhLine(blankStem(q))}</span></span></td>${letters.map(() => '<td><span class="lq-cell"></span></td>').join('')}</tr>`;
   }).join('');
   return `<div class="lq-grid is-look"><table>${head}${rows}</table></div>`;
 }
 
-function flagTextRowHtml(q, wrong) {
+function flagTextRowHtml(q, wrong, gi) {
   const text = String(q.text || '');
   const m = /_{2,}/.exec(text);
-  if (m) return `<div class="lq-line" data-nums="${esc(q.num)}">${esc(text.slice(0, m.index))}${flagGapHtml(q, wrong)}${esc(text.slice(m.index + m[0].length))}</div>`;
+  const key = `g${gi}.q${q.num}`, zh = zhLine(blankStem(q));
+  if (m) return `<div class="lq-line" data-nums="${esc(q.num)}">${qkSpan(key, text.slice(0, m.index))}${flagGapHtml(q, wrong)}${qkSpan(key, text.slice(m.index + m[0].length), m.index + m[0].length)}${zh}</div>`;
   if (/\?\s*$/.test(text)) {
     const bad = wrong.has(q.num);
-    return `<div class="lq-q${bad ? ' is-flag' : ''}" data-nums="${esc(q.num)}"${flagListenAttrs(q.num)}>${flagChipHtml(q.num, wrong)}<div class="lq-q__stem">${esc(text)}${flagTagHtml(q.num)}</div><div class="lq-q__body">${flagGapHtml(q, wrong, { nonum: true, block: true, listen: false })}</div></div>`;
+    return `<div class="lq-q${bad ? ' is-flag' : ''}" data-nums="${esc(q.num)}"${flagListenAttrs(q.num)}>${flagChipHtml(q.num, wrong)}<div class="lq-q__stem">${qkSpan(key, text)}${flagTagHtml(q.num)}${zh}</div><div class="lq-q__body">${flagGapHtml(q, wrong, { nonum: true, block: true, listen: false })}</div></div>`;
   }
-  return `<div class="lq-line" data-nums="${esc(q.num)}">${esc(text)} ${flagGapHtml(q, wrong)}</div>`;
+  return `<div class="lq-line" data-nums="${esc(q.num)}">${qkSpan(key, text)} ${flagGapHtml(q, wrong)}${zh}</div>`;
 }
 
 function flagGroupHtml(g, gi, wrong) {
@@ -3440,24 +3537,28 @@ function flagGroupHtml(g, gi, wrong) {
   if (g.instruction_html) html += `<div class="lr-qs__inst">${g.instruction_html}</div>`;
   const mapGrid = g.kind === 'map' && !g.content_html;
   if (g.image && !mapGrid) html += groupImageHtml(g);
-  if (g.title) html += `<p class="lr-qs__title">${esc(g.title)}</p>`;
+  if (g.title) html += `<p class="lr-qs__title">${qkSpan(`g${gi}.title`, g.title)}</p>${zhLine(g.title, ' lq-zh--title')}`;
   if (g.kind === 'match') html += bankHtml(g, gi);
-  if (g.content_html) html += `<div class="lr-qs__content" data-g="${gi}">${g.content_html}</div>`;
+  if (g.content_html) html += `<div class="lr-qs__content" data-g="${gi}" data-qk="g${gi}.layout">${g.content_html}</div>`;
   else if (g.kind === 'multi') html += multiUnits(g).map(u => {
     const stemQ = u.qs.find(q => String(q.text || '').trim()) || u.qs[0];
-    return flagPickHtml(u.nums, stemQ.text, u.qs[0].options || [], true, wrong);
+    const keys = { stem: `g${gi}.q${stemQ.num}`, zh: blankStem(stemQ), opt: o => `g${gi}.q${u.qs[0].num}.${o.key}` };
+    return flagPickHtml(u.nums, stemQ.text, u.qs[0].options || [], true, wrong, keys);
   }).join('');
   else if (g.kind === 'choice' || g.kind === 'judge') html += g.questions.map(q => {
     const opts = q.options || [];
-    return flagPickHtml([q.num], q.text, opts, keysOf(q.answer, opts).size > 1, wrong);
+    const keys = { stem: `g${gi}.q${q.num}`, zh: blankStem(q), opt: o => `g${gi}.q${q.num}.${o.key}` };
+    return flagPickHtml([q.num], q.text, opts, keysOf(q.answer, opts).size > 1, wrong, keys);
   }).join('');
-  else if (g.kind === 'match' || g.kind === 'map') html += mapWrapHtml(mapGrid ? g : {}, flagGridHtml(g, g.questions, wrong));
-  else html += g.questions.map(q => flagTextRowHtml(q, wrong)).join('');
+  else if (g.kind === 'match' || g.kind === 'map') html += mapWrapHtml(mapGrid ? g : {}, flagGridHtml(g, g.questions, wrong, gi));
+  else html += g.questions.map(q => flagTextRowHtml(q, wrong, gi)).join('');
   return html + '</div>';
 }
 
 // 题目版式里的空格框：要写词的换成空横线，要选字母的换成空槽；错的在表格里那一格也浅红
-function fillFlagContent(box, g, wrong) {
+function fillFlagContent(box, g, wrong, gi) {
+  tagZhBlocks(box);
+  wrapVocab(box, `g${gi}.layout`);
   const byNum = {};
   g.questions.forEach(q => { byNum[q.num] = q; });
   const letterKind = ['match', 'map', 'choice', 'multi'].includes(g.kind);
@@ -3473,8 +3574,9 @@ function fillFlagContent(box, g, wrong) {
     if (wrong.has(q.num)) { const cell = el.closest('td'); if (cell) cell.classList.add('is-flag'); }
   });
   const rest = g.questions.filter(q => !placed.has(q.num));
-  if (rest.length) box.insertAdjacentHTML('beforeend', letterKind ? flagGridHtml(g, rest, wrong) : rest.map(q => flagTextRowHtml(q, wrong)).join(''));
+  if (rest.length) box.insertAdjacentHTML('beforeend', letterKind ? flagGridHtml(g, rest, wrong, gi) : rest.map(q => flagTextRowHtml(q, wrong, gi)).join(''));
   wrapTables(box);
+  insertZh(box);
 }
 
 function flagQmapHtml(wrong) {
@@ -3528,13 +3630,16 @@ function renderFlagQuestions() {
   (paper ? pane : paperQs).innerHTML = '';
   const wrong = flaggedNums();
   flagListen = flagListenNums();
+  flagWrong = wrong;
   const w = flagWhich();
   const key = w ? `<span class="lr-flagkey"><i aria-hidden="true"></i>${wrong.size ? `第 ${w.nth} 次错的题（没答的也算）` : `第 ${w.nth} 次全对`}</span>` : '';
   const ear = flagListen.size ? '<span>点任意一题从原文那里听</span>' : '';
-  const legend = key || ear ? `<div class="lr-qs__legend">${key}${ear}</div>` : '';
+  const legend = `<div class="lr-qs__legend">${key}${ear}<span class="lk-zhstate" role="status" hidden></span></div>`;
   const head = paper ? '' : `<div class="lr-qmap" role="group" aria-label="题号，点一题跳到那道题">${flagQmapHtml(wrong)}</div>${legend}`;
   host.innerHTML = `${head}<div class="lr-qs lr-qs--flag">${state.exam.groups.map((g, gi) => flagGroupHtml(g, gi, wrong)).join('')}</div>`;
-  host.querySelectorAll('.lr-qs__content').forEach(box => fillFlagContent(box, state.exam.groups[+box.dataset.g], wrong));
+  host.querySelectorAll('.lr-qs__content').forEach(box => fillFlagContent(box, state.exam.groups[+box.dataset.g], wrong, +box.dataset.g));
+  host.classList.toggle('lr-hide-zh', !state.showTranslations);
+  renderZhState();
   renderFlagCard(wrong);
   markFlagOn();
   requestAnimationFrame(updateTableHints);
@@ -3898,7 +4003,11 @@ function onRedoKeydown(e) {
   }
 }
 
-document.getElementById('paperQs').addEventListener('click', onFlagClick);
+document.getElementById('paperQs').addEventListener('click', (e) => {
+  if (state.mode !== 'flag') return;
+  if (qVocabClick(e)) return;
+  deferTextClick(e, () => onFlagClick(e));
+});
 [questionsPaneEl, document.getElementById('paperQs')].forEach(el => el.addEventListener('keydown', onFlagKeydown));
 ['flagMap', 'paperJump'].forEach(id => document.getElementById(id).addEventListener('click', onFlagClick));
 [questionsPaneEl, document.getElementById('paperQs')].forEach(el => {
@@ -3907,6 +4016,538 @@ document.getElementById('paperQs').addEventListener('click', onFlagClick);
   el.addEventListener('keydown', onRedoKeydown);
 });
 document.getElementById('redoMap').addEventListener('click', onRedoClick);
+
+// ===================================================================
+//  三击查词 / AI 释义（后端 /vocab/ai，提示词 prompts/listening_lookup.yaml）、题目栏划词、题目译文
+//  和精读一样：电脑上三击一个词——先念一遍，词上扫光 +「AI 释义 ···」，写好直接存成本篇生词，气泡露 2.6 秒；
+//  划了短语（或手机长按选词）就点工具条最前面的「AI 释义」。原文、题目都能用；重新作答的题目不能（模拟考试）。
+//  设计稿：听力 canvas 第 11 行「三击查词 + 题目译文」。
+// ===================================================================
+const qHosts = [questionsPaneEl, document.getElementById('paperQs')];
+// 题目文字里不算下标的：填着答案 / 空着的格子、题号、解析、译文、提示、扫光、读屏文字
+const QK_SKIP = '.lq-gap, .lq-slot, .ir-blank, .lq-n, .lq-zh, .lr-qx, .lr-tblhint, .lq-listen-tag, .lk-wait, .lk-bubble, .lr-sr, svg';
+
+// ---- 题目文字：每一段带 data-qk（块名，和 routers/listening_review.py 的 _question_blocks 一一对应） ----
+// 填空句子被空格拆成两截的，后一截 data-qo 记着它在整句里从第几个字开始
+function shiftMarks(marks, off) {
+  return marks.map(m => ({ ...m, start: m.start - off, end: m.end - off }));
+}
+
+function vocabFor(key) {
+  return ((state.currentData && state.currentData.vocab_annotations) || []).filter(a => a.qk === key);
+}
+
+// 一段题目文字：九分学长的黄色划线（marks，下标按这一截算）+ 题目上的生词（蓝底虚线，鼠标指着露释义）
+function qkSpan(key, text, base = 0, marks = []) {
+  const s = String(text || '');
+  if (state.mode === 'redo' || !state.exam) return hlText(s, marks);
+  const ranges = marks.map(m => ({ start: Math.max(0, m.start), end: Math.min(s.length, m.end), type: 'hl' })).filter(r => r.end > r.start);
+  vocabFor(key).forEach(a => {
+    const st = a.start_offset - base, en = a.end_offset - base;
+    if (st >= 0 && en <= s.length && s.slice(st, en) === a.word) ranges.push({ start: st, end: en, type: 'vocab', a });
+  });
+  return `<span class="lq-t" data-qk="${esc(key)}"${base ? ` data-qo="${base}"` : ''}>${annotateText(s, ranges)}</span>`;
+}
+
+function annotateText(s, ranges) {
+  if (!ranges.length) return esc(s);
+  const points = [...new Set([0, s.length, ...ranges.flatMap(r => [r.start, r.end])])].sort((a, b) => a - b);
+  let out = '';
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i], b = points[i + 1];
+    const cover = ranges.filter(r => r.start <= a && r.end >= b);
+    const piece = esc(s.slice(a, b));
+    if (!cover.length) { out += piece; continue; }
+    const v = cover.find(r => r.type === 'vocab');
+    const cls = [cover.some(r => r.type === 'hl') ? 'lr-hl' : '', v ? 'lr-vocab' : ''].filter(Boolean).join(' ');
+    out += `<span class="${cls}"${v ? ` data-aid="${esc(v.a.id)}" data-meaning="${esc(v.a.meaning)}"` : ''}>${piece}</span>`;
+  }
+  return out;
+}
+
+// 原题版式里的生词：和九分学长的划线一样按版式的纯文字算下标（空格框不占位置），对不上就找附近同一个词
+function wrapVocab(box, key) {
+  const list = vocabFor(key);
+  if (!list.length) return;
+  const nodes = [];
+  let full = '';
+  const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT, {
+    acceptNode: n => (n.parentElement && n.parentElement.closest('.ir-blank')) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+  });
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) { nodes.push({ node: n, start: full.length }); full += n.data; }
+  const ranges = list.map(a => {
+    let st = a.start_offset;
+    if (full.slice(st, st + a.word.length) !== a.word) st = nearestIndex(full, a.word, a.start_offset);
+    return st < 0 ? null : { s: st, e: st + a.word.length, a };
+  }).filter(Boolean).sort((x, y) => x.s - y.s);
+  const kept = [];
+  ranges.forEach(r => { if (!kept.length || r.s >= kept[kept.length - 1].e) kept.push(r); });   // 重叠的只画前一个
+  for (let i = kept.length - 1; i >= 0; i--) {
+    const { s, e, a } = kept[i];
+    for (let k = nodes.length - 1; k >= 0; k--) {
+      const { node, start } = nodes[k];
+      const from = Math.max(s - start, 0), to = Math.min(e - start, node.data.length);
+      if (to <= from) continue;
+      let mid = node;
+      if (from > 0) mid = node.splitText(from);
+      if (to - from < mid.data.length) mid.splitText(to - from);
+      const span = document.createElement('span');
+      span.className = 'lr-vocab';
+      span.dataset.aid = a.id;
+      span.dataset.meaning = a.meaning;
+      mid.parentNode.insertBefore(span, mid);
+      span.appendChild(mid);
+    }
+  }
+}
+
+// 一段题目文字（data-qk）里算下标的文字节点；嵌在里面的别的 data-qk（版式下面补列的题）不算
+function qkNodes(block) {
+  const out = [];
+  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, {
+    acceptNode: n => {
+      const p = n.parentElement;
+      if (!p || p.closest('[data-qk]') !== block) return NodeFilter.FILTER_REJECT;
+      const skip = p.closest(QK_SKIP);
+      return skip && block.contains(skip) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+    }
+  });
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) out.push(n);
+  return out;
+}
+
+// 选区落在这段文字里的部分 → [起, 止]（这一截自己的下标）；没落进来返回 null
+function qkRange(block, range) {
+  let pos = 0, start = -1, end = -1;
+  for (const n of qkNodes(block)) {
+    const len = n.data.length;
+    if (range.intersectsNode(n)) {
+      const s0 = n === range.startContainer ? range.startOffset : 0;
+      const e0 = n === range.endContainer ? range.endOffset : len;
+      if (e0 > s0) { if (start < 0) start = pos + s0; end = pos + e0; }
+    }
+    pos += len;
+  }
+  return start < 0 ? null : [start, end];
+}
+
+function textRange(nodes, start, end) {
+  let pos = 0, r = null;
+  for (const n of nodes) {
+    const len = n.data.length;
+    if (!r && start >= pos && start <= pos + len) { r = document.createRange(); r.setStart(n, start - pos); }
+    if (r && end <= pos + len) { r.setEnd(n, end - pos); return r; }
+    pos += len;
+  }
+  return null;
+}
+
+// 记下的位置 → 页面上的 Range（扫光画在哪）：题目里按块名 + data-qo 找那一截，字幕里按句子
+function pendingDomRange(pv) {
+  if (pv.qk) {
+    for (const host of qHosts) {
+      for (const b of host.querySelectorAll(`[data-qk="${CSS.escape(pv.qk)}"]`)) {
+        if (b.offsetParent === null) continue;
+        const base = +(b.dataset.qo || 0);
+        const r = textRange(qkNodes(b), pv.startOffset - base, pv.endOffset - base);
+        if (r) return r;
+      }
+    }
+    return null;
+  }
+  const lt = lyricsContainer.querySelector(`.line-text[data-seg-id="${pv.segmentId}"]`);
+  if (!lt) return null;
+  const nodes = [];
+  const w = document.createTreeWalker(lt, NodeFilter.SHOW_TEXT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) nodes.push(n);
+  return textRange(nodes, pv.startOffset, pv.endOffset);
+}
+
+// 题目栏里选中了文字：只能在同一段题目文字里（题干、一个选项、选项框的一项、笔记 / 表格），出工具条（AI 释义 / 写释义）
+function handleQSelection(host) {
+  if (state.mode === 'redo' || !state.exam) return;
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || !sel.rangeCount || !sel.toString().trim()) return;
+  const range = sel.getRangeAt(0);
+  if (!host.contains(range.commonAncestorContainer)) return;
+  const hits = [];
+  host.querySelectorAll('[data-qk]').forEach(b => {
+    if (!range.intersectsNode(b)) return;
+    const r = qkRange(b, range);
+    if (r) hits.push({ b, r });
+  });
+  if (hits.length !== 1) return;
+  const { b, r } = hits[0];
+  const text = qkNodes(b).map(n => n.data).join('');
+  let [st, en] = r;
+  while (st < en && /\s/.test(text[st])) st++;
+  while (en > st && /\s/.test(text[en - 1])) en--;
+  if (en <= st || en - st > 600 || /\n/.test(text.slice(st, en))) return;
+  const base = +(b.dataset.qo || 0);
+  state.pendingVocab = { qk: b.dataset.qk, word: text.slice(st, en), startOffset: base + st, endOffset: base + en };
+  beginVocabAudioPause();
+  showSelectionToolbar(range.getBoundingClientRect());
+}
+
+// ---- 三击 ----
+// 三击时选区要是鼠标下的那一个词：双击已经选好了就用它；选区是空的或不止一个词（第三下点到了别处），按鼠标位置取词
+function selectWordAt(x, y) {
+  const sel = window.getSelection();
+  const cur = sel && sel.rangeCount ? String(sel).trim() : '';
+  if (cur && !/\s/.test(cur)) return;
+  let node = null, off = 0;
+  if (document.caretPositionFromPoint) { const p = document.caretPositionFromPoint(x, y); if (p) { node = p.offsetNode; off = p.offset; } }
+  else if (document.caretRangeFromPoint) { const r = document.caretRangeFromPoint(x, y); if (r) { node = r.startContainer; off = r.startOffset; } }
+  if (!node || node.nodeType !== 3) return;
+  const t = node.nodeValue, isW = c => /[A-Za-z0-9À-ɏ'’-]/.test(c);
+  let a = off, b = off;
+  while (a > 0 && isW(t[a - 1])) a--;
+  while (b < t.length && isW(t[b])) b++;
+  while (a < b && /['’-]/.test(t[a])) a++;
+  while (b > a && /['’-]/.test(t[b - 1])) b--;
+  if (b <= a) return;
+  const r = document.createRange();
+  r.setStart(node, a);
+  r.setEnd(node, b);
+  sel.removeAllRanges();
+  sel.addRange(r);
+}
+
+// 第三下不让浏览器把选区扩成一整段，选区还是前两下（双击）选中的那个词
+// 版式里夹着的解析、译文、空格不算题目文字：在那上面三击照旧是浏览器自己的整段选中
+function onQuestionText(t) { return state.mode !== 'redo' && !!t.closest('[data-qk]') && !t.closest(QK_SKIP); }
+[lyricsContainer, ...qHosts].forEach(el => el.addEventListener('mousedown', (e) => {
+  if (e.detail < 3 || e.button !== 0) return;
+  if (e.target.closest('.line-text') || onQuestionText(e.target)) e.preventDefault();
+}));
+
+qHosts.forEach(host => host.addEventListener('mouseup', (e) => {
+  if (state.lastPointer === 'touch' || state.mode === 'redo') return;
+  const onText = onQuestionText(e.target);
+  if (e.detail === 3 && onText) { state.pendingVocab = null; selectWordAt(e.clientX, e.clientY); }   // 别拿上一次留下的选区去查
+  handleQSelection(host);
+  if (e.detail === 3 && onText) tripleLookup();
+}));
+
+function tripleLookup() {
+  const pv = state.pendingVocab;
+  if (!pv || !pv.word || pv.word.length > 40 || /\s/.test(pv.word)) return;   // 三击只查一个词
+  const sel = window.getSelection();
+  aiLookup(pv, sel && sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null, { speak: true });
+}
+
+// 鼠标单击题目 / 字幕里的字：等 0.28 秒再算，这期间又点了（双击、三击在选词）就不算；手机、按钮、格子上的点击照旧马上算
+let textClickTimer = null;
+function deferTextClick(e, fn) {
+  clearTimeout(textClickTimer);
+  const t = e.target;
+  const onText = state.lastPointer !== 'touch' && (t.closest('.line-text') || (t.closest('[data-qk]') && !t.closest(QK_SKIP)));
+  if (!onText) { fn(); return; }
+  if (e.detail > 1) return;
+  textClickTimer = setTimeout(() => { textClickTimer = null; if (!hasTextSelection()) fn(); }, 280);
+}
+
+// 点题目上的生词：看释义（不放原文、不展开解析）
+function qVocabClick(e) {
+  const v = e.target.closest('.lr-vocab[data-aid]');
+  if (!v || !e.currentTarget.contains(v) || state.mode === 'redo') return false;
+  if (hasTextSelection()) return true;
+  deferTextClick(e, () => showViewPopover(v));
+  return true;
+}
+
+// ---- AI 释义 ----
+const aiPending = new Set();
+document.getElementById('selAiBtn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  const pv = state.pendingVocab;
+  if (!pv) return;
+  aiLookup(pv, pendingDomRange(pv));
+});
+
+function sameVocab(pv) {
+  return ((state.currentData && state.currentData.vocab_annotations) || []).find(a => a.start_offset === pv.startOffset && a.end_offset === pv.endOffset
+    && (pv.qk ? a.qk === pv.qk : !a.qk && String(a.segment_id) === String(pv.segmentId)));
+}
+
+// 没有别的面板开着时才把暂停的音频接着放
+function resumeAfterLookup() {
+  if (!document.getElementById('vocabPopover').hidden || !document.getElementById('notePopover').hidden || !document.getElementById('selectionToolbar').hidden) return;
+  endVocabAudioPause();
+}
+
+async function aiLookup(pv, range, { speak = false } = {}) {
+  if (!state.currentProject || !pv) return;
+  const word = String(pv.word || '').trim();
+  const at = range ? range.getBoundingClientRect() : document.getElementById('selectionToolbar').getBoundingClientRect();
+  if (!/[A-Za-z]/.test(word)) { showToast('选中的不是英文，AI 释义只查英文单词和短语'); return; }
+  if (word.length > 80) { showToast('选得太长了，AI 释义只查单词和短语'); return; }
+  hideSelectionToolbar({ resumeAudio: false });
+  const sel = window.getSelection();
+  if (sel) sel.removeAllRanges();
+  state.pendingVocab = null;
+  // 同一处已经有生词了：不再查，直接给看释义
+  const same = sameVocab(pv);
+  if (same) {
+    const el = [...document.querySelectorAll(`.lr-vocab[data-aid="${CSS.escape(same.id)}"]`)].find(x => x.offsetParent !== null);
+    showVocabView(same, el ? el.getBoundingClientRect() : at, el);
+    return;
+  }
+  const key = `${pv.qk || 's' + pv.segmentId}|${pv.startOffset}|${pv.endOffset}`;
+  if (aiPending.has(key)) return;
+  aiPending.add(key);
+  const pid = state.currentProject.id;
+  const t0 = Date.now();
+  beginVocabAudioPause();
+  if (speak && window.playWordPronunciation) window.playWordPronunciation(word);
+  const fx = showAiPending(range);
+  const body = { word, start_offset: pv.startOffset, end_offset: pv.endOffset };
+  if (pv.qk) body.qk = pv.qk; else body.segment_id = pv.segmentId;
+  let r;
+  try { r = await API.post(`/api/listening_review/project/${pid}/vocab/ai`, body); }
+  catch (err) { r = { error: err.status ? (err.message || 'AI 释义没取到') : '网络不通' }; }
+  aiPending.delete(key);
+  if (!state.currentProject || state.currentProject.id !== pid) { fx.remove(); return; }
+  if (!r || !r.success || !r.data || !r.annotation) {
+    fx.fail('没取到释义，划词后可以自己写');
+    if (!range) showToast(((r && r.error) || 'AI 释义没取到') + '，可以点「写释义」自己写', 'error');
+    setTimeout(resumeAfterLookup, 900);
+    return;
+  }
+  fx.remove();
+  state.currentData = r.data;
+  refreshAnnotations(!!pv.qk);
+  celebrateVocab(r.annotation);
+  setTimeout(resumeAfterLookup, Math.max(0, 900 - (Date.now() - t0)));   // 让这个词念完再接着放
+}
+
+// 等 AI 时的样子：画在词所在的那块（字幕的一句 / 一组题）里、跟着一起滚；不改正文的 DOM，下标不受影响
+function showAiPending(range) {
+  const nop = { remove() {}, fail() {} };
+  if (!range) return nop;
+  const startEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+  const host = startEl && startEl.closest('.lr-line, .lr-qs__group');
+  if (!host) return nop;
+  const hr = host.getBoundingClientRect(), els = [];
+  const rects = [...range.getClientRects()].filter(r => r.width > 0 && r.height > 0);
+  rects.forEach(r => {
+    const w = document.createElement('span');
+    w.className = 'lk-wait';
+    w.style.left = (r.left - hr.left - host.clientLeft - 2) + 'px';
+    w.style.top = (r.top - hr.top - host.clientTop) + 'px';
+    w.style.width = (r.width + 4) + 'px';
+    w.style.height = r.height + 'px';
+    host.appendChild(w);
+    els.push(w);
+  });
+  const badge = rects.length ? makeBubble(host, rects[0], 'AI 释义<span class="lk-dots"><i></i><i></i><i></i></span>') : null;
+  if (badge) els.push(badge);
+  const remove = () => els.forEach(x => x.remove());
+  return {
+    remove,
+    fail(msg) {
+      els.forEach(x => x.classList.add('is-fail'));
+      if (badge) { badge.textContent = msg; keepInView(badge); }
+      setTimeout(remove, 1800);
+    },
+  };
+}
+
+// 词上方的深色小气泡；靠近屏幕边时整个往里收，小尖角还指着词
+function makeBubble(host, rect, html, cls = '') {
+  const hr = host.getBoundingClientRect();
+  const b = document.createElement('span');
+  b.className = 'lk-bubble' + cls;
+  b.setAttribute('role', 'status');
+  b.innerHTML = html;
+  b.style.left = (rect.left + rect.width / 2 - hr.left - host.clientLeft) + 'px';
+  b.style.top = (rect.top - hr.top - host.clientTop) + 'px';
+  host.appendChild(b);
+  keepInView(b);
+  return b;
+}
+function keepInView(b) {
+  b.style.removeProperty('--lk-dx');
+  const br = b.getBoundingClientRect();
+  const right = document.documentElement.clientWidth - 8;
+  const dx = br.right > right ? right - br.right : br.left < 8 ? 8 - br.left : 0;
+  if (dx) b.style.setProperty('--lk-dx', Math.round(dx) + 'px');
+}
+
+// 新存好的生词：外圈亮一下，气泡换成「词 | 释义」露 2.6 秒（鼠标指着生词也能看）
+function celebrateVocab(ann) {
+  const els = [...document.querySelectorAll(`.lr-vocab[data-aid="${CSS.escape(ann.id)}"]`)].filter(x => x.offsetParent !== null);
+  if (!els.length) { showToast(`${ann.word}：${ann.meaning}`, 'success'); return; }
+  els.forEach(x => x.classList.add('lk-new'));
+  const el = els[0];
+  const host = el.closest('.lr-line, .lr-qs__group');
+  const b = host ? makeBubble(host, el.getBoundingClientRect(), `<b>${esc(ann.word)}</b><span class="lk-bubble__sep"></span>${esc(ann.meaning)}`, ' is-done') : null;
+  setTimeout(() => { els.forEach(x => x.classList.remove('lk-new')); if (b) b.remove(); }, 2600);
+}
+
+// ---- 题目上的生词在哪：面板和本篇笔记里写「第 3 题 · 题目里的词」 ----
+function qkWhere(qk, el) {
+  const m = /^g(\d+)\.(?:q([^.]+)(?:\.(.+))?|o(.+)|(title)|(layout))$/.exec(qk || '');
+  const g = m && state.exam && state.exam.groups[+m[1]];
+  if (!g) return { num: null, label: '题目里的词' };
+  const first = g.questions[0] ? String(g.questions[0].num) : null;
+  if (m[2]) return { num: m[2], label: m[3] ? `第 ${m[2]} 题 · 选项 ${m[3]} 里的词` : `第 ${m[2]} 题 · 题目里的词` };
+  if (m[4]) return { num: first, label: `${g.range || '这组题'} · 选项框里的词` };
+  // 版式（笔记 / 表格）里的：同一行有空的话就是那道题
+  const row = el && el.closest('[data-zk]');
+  const gap = row && row.querySelector('[data-q], [data-nums]');
+  const num = gap ? String(gap.dataset.q || gap.dataset.nums).split(' ')[0] : null;
+  if (num) return { num, label: `第 ${num} 题 · 题目里的词` };
+  return { num: first, label: `${g.range || '题目'} · 题目里的词` };
+}
+
+// 题目上的生词所在的那段文字（本篇笔记里显示）：版式取那一行，空格写成 ____
+function qkSentence(a) {
+  const word = a.word || '';
+  const m = /^g(\d+)\.(.+)$/.exec(a.qk || '');
+  const g = m && state.exam && state.exam.groups[+m[1]];
+  let text = '';
+  if (g) {
+    const k = m[2];
+    if (k === 'title') text = g.title || '';
+    else if (k === 'layout') {
+      const t = document.createElement('template');
+      t.innerHTML = `<div>${g.content_html || ''}</div>`;
+      const root = t.content.firstElementChild;
+      tagZhBlocks(root);
+      const rows = [...root.querySelectorAll('[data-zk]'), ...(root.dataset.zk ? [root] : [])].map(x => x.dataset.zk.replace(/\[(\d+)\]/g, '____'));
+      text = rows.find(r => r.includes(word)) || word;
+    } else if (k.startsWith('o')) text = ((g.options || []).find(o => 'o' + o.key === k) || {}).text || '';
+    else {
+      const mm = /^q([^.]+)(?:\.(.+))?$/.exec(k);
+      const q = mm && g.questions.find(x => String(x.num) === mm[1]);
+      text = q ? (mm[2] ? ((q.options || []).find(o => String(o.key) === mm[2]) || {}).text || '' : q.text || '') : '';
+    }
+  }
+  if (!text) text = word;
+  let st = a.start_offset, en = a.end_offset;
+  if (text.slice(st, en) !== word) { st = Math.max(0, text.indexOf(word)); en = st + word.length; }
+  return { text, start: st, end: en };
+}
+
+// 跳到一道题（本篇笔记、听力笔记本的「去原文」）：显示答案时展开它的解析；错题标注 / 重新作答时滚过去闪一下
+function jumpToQuestion(num) {
+  if (!state.exam || num === null || num === undefined || num === '') return;
+  num = String(num);
+  if (state.mode === 'flag') { focusFlagQuestion(num); return; }
+  if (state.mode === 'redo') { focusRedoQuestion(num); return; }
+  if (isPhone()) setPtab('questions');
+  else { setSideTab('questions'); if (!state.sideOpen) toggleSide(true); }
+  if (state.selQ !== num) selectQuestion(num);
+  else { const el = questionsPaneEl.querySelector('.lr-qx'); if (el) scrollSideTo(el); }
+}
+
+// ===================================================================
+//  题目译文：题干、选项、选项框、笔记 / 表格的每一行下面一行中文（exam.question_zh {英文: 中文}）
+//  打开一篇时把还没有译文的发给后端补（/question_zh，DeepSeek），英文先显示，好了再画上
+// ===================================================================
+const ZH_BLOCKS = 'p, li, td, th, dt, dd, caption, h1, h2, h3, h4, h5, h6, div';
+function qzhKey(t) { return String(t || '').replace(/\s+/g, ' ').trim(); }
+function blankStem(q) { return String(q.text || '').replace(/_{2,}/g, `[${q.num}]`); }
+function hasZhLetters(t) { return /[A-Za-z]{2,}/.test(String(t || '').replace(/\[\d+\]/g, '')); }
+
+function zhLine(en, cls = '') {
+  if (state.mode === 'redo' || !state.exam) return '';
+  const zh = (state.exam.question_zh || {})[qzhKey(en)];
+  if (!zh) return '';
+  const html = esc(zh).replace(/\[(\d+)\]/g, (_, n) => `<span class="lq-zh__gap${state.mode === 'flag' && flagWrong.has(n) ? ' is-flag' : ''}">${n}</span>`);
+  return `<span class="lq-zh${cls}">${html}</span>`;
+}
+
+// 原题版式里的每一「行」（最里层的段落、列表项、表格格子）：文字（空格框写成 [题号]）记在 data-zk 上，译文插在它下面
+function zhBlockText(el) {
+  let t = '';
+  (function walk(node) {
+    for (const c of node.childNodes) {
+      if (c.nodeType === 3) t += c.data;
+      else if (c.nodeType === 1) {
+        if (c.classList.contains('ir-blank')) t += `[${c.dataset.q || ''}]`;
+        else if (c.tagName === 'BR') t += ' ';
+        else walk(c);
+      }
+    }
+  })(el);
+  return qzhKey(t);
+}
+function tagZhBlocks(root) {
+  const leaves = [...root.querySelectorAll(ZH_BLOCKS)].filter(el => !el.querySelector(ZH_BLOCKS));
+  const list = leaves.length ? leaves : [root];
+  const out = [];
+  list.forEach(el => {
+    const t = zhBlockText(el);
+    if (hasZhLetters(t)) { el.dataset.zk = t; out.push(t); }
+  });
+  return out;
+}
+function insertZh(box) {
+  [box, ...box.querySelectorAll('[data-zk]')].forEach(el => {
+    if (!el.dataset.zk) return;
+    const h = zhLine(el.dataset.zk);
+    if (h) el.insertAdjacentHTML('beforeend', h);
+  });
+}
+
+// 这一篇要译文的题目文字（和画的时候用的是同一套算法，键对得上）
+function questionZhTexts() {
+  const out = new Set();
+  const add = t => { const k = qzhKey(t); if (k && hasZhLetters(k)) out.add(k); };
+  ((state.exam && state.exam.groups) || []).forEach(g => {
+    add(g.title);
+    (g.options || []).forEach(o => add(o.text));
+    const inLayout = new Set();
+    if (g.content_html) {
+      const t = document.createElement('template');
+      t.innerHTML = `<div>${g.content_html}</div>`;
+      const root = t.content.firstElementChild;
+      root.querySelectorAll('.ir-blank').forEach(b => inLayout.add(String(b.dataset.q)));
+      tagZhBlocks(root).forEach(add);
+    }
+    (g.questions || []).forEach(q => {
+      if (!inLayout.has(String(q.num))) add(blankStem(q));
+      (q.options || []).forEach(o => add(o.text));
+    });
+  });
+  return [...out];
+}
+
+let zhLoading = null;   // 正在补译文的那篇
+async function ensureQuestionZh() {
+  if (!state.exam || !state.currentProject) return;
+  const pid = state.currentProject.id;
+  const have = state.exam.question_zh || {};
+  const need = questionZhTexts().filter(t => !have[t]);
+  if (!need.length) { setZhState(null); return; }
+  if (zhLoading === pid) return;
+  zhLoading = pid;
+  setZhState('loading');
+  let r = null;
+  try { r = await API.post(`/api/listening_review/project/${pid}/question_zh`, { texts: need }); } catch { r = null; }
+  if (zhLoading === pid) zhLoading = null;
+  if (!state.exam || !state.currentProject || state.currentProject.id !== pid) return;
+  if (!r || !r.success) { setZhState('fail'); return; }
+  state.exam.question_zh = Object.assign({}, state.exam.question_zh || {}, r.zh || {});
+  setZhState(null);
+  if (Object.keys(r.zh || {}).length && state.mode !== 'redo') renderQuestions();
+}
+function setZhState(s) { state.zhState = s; renderZhState(); }
+function renderZhState() {
+  const html = state.mode === 'redo' || !state.exam || !state.zhState ? ''
+    : state.zhState === 'loading' ? '题目译文生成中<span class="lk-dots" aria-hidden="true"><i></i><i></i><i></i></span>'
+    : '题目译文没生成出来 · <button type="button" data-act="zh-retry">重试</button>';
+  document.querySelectorAll('.lk-zhstate').forEach(el => {
+    el.innerHTML = html;
+    el.hidden = !html;
+    el.classList.toggle('is-fail', state.zhState === 'fail');
+  });
+}
+document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-act="zh-retry"]')) { e.stopPropagation(); ensureQuestionZh(); }
+}, true);
 
 async function clearRedo() {
   if (!state.redo) return;

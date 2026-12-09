@@ -1,12 +1,13 @@
 from flask import Blueprint, request, jsonify, send_file
-import os, json, re, uuid, threading, shutil, requests, time
+import os, json, re, uuid, threading, shutil, requests, time, html, logging
+from html.parser import HTMLParser
 from concurrent.futures import ThreadPoolExecutor
 from functools import wraps
 from datetime import datetime
 from openai import OpenAI
 from core import (
     LISTENING_REVIEW_DIR, is_token_valid, load_tokens, get_proxies,
-    get_openai_http_client, load_prompt, is_safe_path_segment, call_gemini_llm, parse_llm_json,
+    get_openai_http_client, load_prompt, is_safe_path_segment, call_gemini_llm, parse_llm_json, call_llm,
 )
 from utils.audio_segment import transcribe_segmented, probe_duration
 from utils.json_store import save_json_atomic
@@ -238,6 +239,231 @@ def _segment_exists(data, segment_id):
         if seg.get('id') == segment_id or str(seg.get('id')) == str(segment_id):
             return True
     return False
+
+
+# ==================== 题目栏：划词、三击查词、题目译文 ====================
+# 页面上的下标是 JS 字符串下标（UTF-16 码元），这里按同样的口径算
+
+def _u16_len(text):
+    return len(text.encode('utf-16-le')) // 2
+
+
+def _u16_slice(text, start, end):
+    return text.encode('utf-16-le')[start * 2:end * 2].decode('utf-16-le', errors='replace')
+
+
+class _LayoutText(HTMLParser):
+    """原题版式（content_html）的纯文字：空格框（ir-blank）里的题号不算，去掉标签不补空格，
+    和页面上去掉空格框后的 textContent 一样，划词的下标按它算。cuts 记着每个块（一行笔记、一个格子）从哪开始，取上下文用。"""
+    BLOCKS = {'p', 'li', 'td', 'th', 'div', 'tr', 'br', 'dt', 'dd', 'caption', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'}
+
+    def __init__(self, raw):
+        super().__init__(convert_charrefs=True)
+        self.text, self.cuts, self._blank = '', [0], 0
+        self.feed(raw or '')
+        self.close()
+        self.cuts.append(len(self.text))
+
+    def handle_starttag(self, tag, attrs):
+        if self._blank:
+            self._blank += tag == 'span'
+        elif tag == 'span' and 'ir-blank' in (dict(attrs).get('class') or '').split():
+            self._blank = 1
+        elif tag in self.BLOCKS:
+            self.cuts.append(len(self.text))
+
+    def handle_endtag(self, tag):
+        if self._blank:
+            self._blank -= tag == 'span'
+        elif tag in self.BLOCKS:
+            self.cuts.append(len(self.text))
+
+    def handle_data(self, data):
+        if not self._blank:
+            self.text += data
+
+    def lines_around(self, at, spread=1):
+        """at 所在的块，前后各带 spread 块（表格里一个格子太短，带上同一行的邻居才看得懂）"""
+        cuts = sorted(set(self.cuts))
+        spans = [(a, b) for a, b in zip(cuts, cuts[1:]) if self.text[a:b].strip()]
+        hit = next((k for k, (a, b) in enumerate(spans) if a <= at < b), None)
+        if hit is None:
+            return ''
+        picked = spans[max(0, hit - spread):hit + spread + 1]
+        return ' | '.join(' '.join(self.text[a:b].split()) for a, b in picked)
+
+
+def _question_blocks(exam):
+    """题目里能划词的每一段文字：{块名: (文字, 是不是原题版式)}。块名和页面上的 data-qk 一一对应：
+    g<组>.title 题组小标题、g<组>.o<字母> 题组公共选项框、g<组>.layout 原题版式（笔记 / 表格 / 表单）、
+    g<组>.q<题号> 题干、g<组>.q<题号>.<字母> 这道题的选项"""
+    blocks = {}
+    for gi, g in enumerate((exam or {}).get('groups') or []):
+        if not isinstance(g, dict):
+            continue
+        if str(g.get('title') or '').strip():
+            blocks[f'g{gi}.title'] = (g['title'], False)
+        for o in g.get('options') or []:
+            if isinstance(o, dict) and str(o.get('text') or '').strip():
+                blocks[f"g{gi}.o{o.get('key')}"] = (o['text'], False)
+        if g.get('content_html'):
+            blocks[f'g{gi}.layout'] = (_LayoutText(g['content_html']).text, True)
+        for q in g.get('questions') or []:
+            if not isinstance(q, dict):
+                continue
+            if str(q.get('text') or '').strip():
+                blocks[f"g{gi}.q{q.get('num')}"] = (q['text'], False)
+            for o in q.get('options') or []:
+                if isinstance(o, dict) and str(o.get('text') or '').strip():
+                    blocks[f"g{gi}.q{q.get('num')}.{o.get('key')}"] = (o['text'], False)
+    return blocks
+
+
+def _question_range_ok(exam, qk, start, end, word):
+    """题目里的一段：块要在、范围在块里、存下的词和那段文字对得上。
+    原题版式宽松一点（页面排版和存的 HTML 可能差几个空白）：词在版式里、范围没出界就算。"""
+    block = _question_blocks(exam).get(qk) if isinstance(qk, str) else None
+    if not block or not word or not (0 <= start < end):
+        return False
+    body, is_layout = block
+    if is_layout:
+        return end <= _u16_len(body) + 200 and ' '.join(word.split()) in ' '.join(body.split())
+    return end <= _u16_len(body) and _u16_slice(body, start, end) == word
+
+
+def _question_context(exam, qk, start, word):
+    """题目里一个词的上下文：题干 / 选项就是那一句（选项前面带上题干）；版式是那一行，表格带上左右的格子"""
+    groups = (exam or {}).get('groups') or []
+    m = re.match(r'^g(\d+)\.(?:q([^.]+)(?:\.(.+))?|o(.+)|title|layout)$', qk or '')
+    if not m or int(m.group(1)) >= len(groups):
+        return ''
+    g = groups[int(m.group(1))]
+    if qk.endswith('.layout'):
+        lay = _LayoutText(g.get('content_html'))
+        at = lay.text.find(word, max(0, start - 40))
+        return lay.lines_around(at if at >= 0 else max(0, lay.text.find(word)), spread=2)
+    body = _question_blocks(exam).get(qk, ('', False))[0]
+    if m.group(3):   # 选项：前面带上题干
+        q = next((q for q in g.get('questions') or [] if str(q.get('num')) == m.group(2)), {})
+        stem = str(q.get('text') or '').strip()
+        return f'{stem} → {body}' if stem else body
+    return body
+
+
+def _question_where(exam, qk):
+    """笔记本里写在题目生词旁边的「第 N 题 · 哪里」和跳过去用的题号"""
+    groups = (exam or {}).get('groups') or []
+    m = re.match(r'^g(\d+)\.(?:q([^.]+)(?:\.(.+))?|o(.+)|(title)|(layout))$', qk or '')
+    if not m or int(m.group(1)) >= len(groups):
+        return None, '题目'
+    g = groups[int(m.group(1))]
+    first = next((str(q.get('num')) for q in g.get('questions') or [] if isinstance(q, dict)), None)
+    rng = str(g.get('range') or '').strip()
+    if m.group(2):
+        return m.group(2), f'第 {m.group(2)} 题 · 选项 {m.group(3)}' if m.group(3) else f'第 {m.group(2)} 题'
+    if m.group(4):
+        return first, f'{rng or "这组题"} · 选项 {m.group(4)}'
+    return first, rng or '题目'
+
+
+def _vocab_context(data, exam, segment_id, qk, start, end, word):
+    """AI 释义用的上下文；范围对不上返回 None。字幕里是那一句，句子太短就带上前后句"""
+    if qk is not None:
+        if not _question_range_ok(exam, qk, start, end, word):
+            return None
+        return _question_context(exam, qk, start, word)
+    segs = (data or {}).get('segments') or []
+    k = next((i for i, s in enumerate(segs) if str(s.get('id')) == str(segment_id)), None)
+    if k is None:
+        return None
+    text = segs[k].get('text') or ''
+    if not (0 <= start < end <= _u16_len(text)) or (_u16_slice(text, start, end) != word and word not in text):
+        return None
+    if len(text) < 60:
+        text = ' '.join(s.get('text') or '' for s in segs[max(0, k - 1):k + 2])
+    return text
+
+
+LOOKUP_WORD_CHARS = 80
+LOOKUP_CONTEXT_CHARS = 600
+LOOKUP_MEANING_CHARS = 60
+QZH_MAX_ITEMS = 400
+QZH_MAX_CHARS = 600
+_QZH_BLANK = re.compile(r'\[\d+\]')
+
+
+def _qzh_key(text):
+    return ' '.join(str(text or '').split())
+
+
+def _question_texts(exam):
+    """页面上会要译文的题目文字（和页面算法一样）：题组小标题、选项框、题干（空格 ____ 写成 [题号]）、选项。
+    原题版式的每一行由页面拆好发过来，这里只核对它确实在版式里。"""
+    texts, layouts = set(), []
+    for g in (exam or {}).get('groups') or []:
+        if not isinstance(g, dict):
+            continue
+        for t in [g.get('title')] + [o.get('text') for o in g.get('options') or [] if isinstance(o, dict)]:
+            if t:
+                texts.add(_qzh_key(t))
+        if g.get('content_html'):
+            layouts.append(re.sub(r'\s+', '', _LayoutText(g['content_html']).text))
+        for q in g.get('questions') or []:
+            if not isinstance(q, dict):
+                continue
+            if q.get('text'):
+                texts.add(_qzh_key(re.sub(r'_{2,}', f"[{q.get('num')}]", str(q['text']))))
+            for o in q.get('options') or []:
+                if isinstance(o, dict) and o.get('text'):
+                    texts.add(_qzh_key(o['text']))
+    return texts, layouts
+
+
+def _qzh_allowed(text, texts, layouts):
+    if text in texts:
+        return True
+    # 页面把空格框写成 [题号]、<br> 写成空格；版式的纯文字里空格框不占位置。空白全去掉再比
+    bare = re.sub(r'\s+', '', _QZH_BLANK.sub('', text))
+    return bool(bare) and any(bare in lay for lay in layouts)
+
+
+def _translate_question_batch(cfg, batch, retry=True):
+    """翻一批 [{id, en}]；返回 {id: 译文}。回复解析不出来就重试一次，再不行对半拆开，拆到单条还不行就留空"""
+    reply = call_llm(cfg, [
+        {'role': 'system', 'content': cfg['system_prompt']},
+        {'role': 'user', 'content': cfg['user_prompt'].format(items_json=json.dumps(batch, ensure_ascii=False))},
+    ])
+    try:
+        parsed = parse_llm_json(reply)
+    except ValueError as e:
+        logging.warning('[listening_question_translate] %d 条的回复解析失败：%s', len(batch), e)
+        if retry:
+            return _translate_question_batch(cfg, batch, retry=False)
+        if len(batch) == 1:
+            return {}
+        out = {}
+        for half in (batch[:len(batch) // 2], batch[len(batch) // 2:]):
+            out.update(_translate_question_batch(cfg, half, retry=False))
+        return out
+    rows = parsed.get('items') if isinstance(parsed, dict) else parsed
+    wanted = {b['id'] for b in batch}
+    got = {str(r.get('id')): ' '.join(str(r.get('zh') or '').split()) for r in rows or [] if isinstance(r, dict)}
+    return {k: v for k, v in got.items() if k in wanted and v}
+
+
+def _translate_questions(texts):
+    """[英文] → {英文: 译文}；接口本身出错（没 key、超时、5xx）抛出去，个别条目没翻出来就缺着"""
+    if not texts:
+        return {}
+    cfg = load_prompt('listening_question_translate')
+    items = [{'id': f't{i}', 'en': t} for i, t in enumerate(texts)]
+    size = max(1, int(cfg.get('batch_size') or 40))
+    batches = [items[i:i + size] for i in range(0, len(items), size)]
+    workers = min(len(batches), max(1, int(cfg.get('batch_concurrency') or 3)))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(lambda b: _translate_question_batch(cfg, b), batches))
+    by_id = {k: v for r in results for k, v in r.items()}
+    return {it['en']: by_id[it['id']] for it in items if by_id.get(it['id'])}
 
 
 def _parse_transcription_response(result, provider_label):
@@ -678,6 +904,25 @@ def _jiufen_async(project_id, username):
                 del _active_jobs[project_id]
 
 
+def _jiufen_source_dir():
+    return os.path.join(LISTENING_REVIEW_DIR, '_jiufen_source')
+
+
+def _save_jiufen_source(raw):
+    """导入时粘贴的九分学长 JSON 原样存进 listening_review/_jiufen_source/，返回文件名；存不了不影响导入"""
+    if not raw:
+        return None
+    name = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}.json"
+    try:
+        os.makedirs(_jiufen_source_dir(), exist_ok=True)
+        with open(os.path.join(_jiufen_source_dir(), name), 'w', encoding='utf-8') as f:
+            f.write(raw)
+    except OSError as e:
+        logging.warning('[jiufen import] 原始 JSON 没存下：%s', e)
+        return None
+    return name
+
+
 def _prune_previews(username):
     now = time.time()
     for key in [k for k, v in _jiufen_previews.items() if now - v['at'] > PREVIEW_TTL]:
@@ -922,7 +1167,7 @@ def jiufen_preview():
     key = uuid.uuid4().hex
     with _store_lock:
         _prune_previews(username)
-        _jiufen_previews[key] = {'user': username, 'at': time.time(), 'parsed': parsed}
+        _jiufen_previews[key] = {'user': username, 'at': time.time(), 'parsed': parsed, 'raw': raw}
         projects = _load_user_projects(username)
 
     parts = []
@@ -986,6 +1231,13 @@ def jiufen_import_parts():
                 created.append({'id': record['id'], 'label': part['label']})
         if not created and not updated:
             return jsonify({'error': '没有可以导入的 Part' + (f'（{"、".join(skipped)} 的 JSON 里没有音频链接）' if skipped else '')}), 400
+        # 粘贴的原文原样留一份：以后九分学长的 JSON 变了样（比如开始带题目译文）可以回头查
+        source = _save_jiufen_source(entry.get("raw"))
+        if source:
+            touched = {item['id'] for item in created + updated}
+            for p in projects:
+                if p['id'] in touched:
+                    p['source_json'] = source
         _save_user_projects(username, projects)
         for item in created:
             _start_thread(item['id'], _jiufen_async, (item['id'], username))
@@ -1009,6 +1261,37 @@ def list_projects():
         p['note_count'] = len(data.get('notes', [])) if data else 0
 
     return jsonify({'success': True, 'projects': projects})
+
+
+def _question_vocab_entry(v, exam, data):
+    """听力笔记本里的一条题目生词：sentence 是那段题目文字（原题版式取那一行），offset 对着这段文字；
+    qnum 是跳过去用的题号，where 是「第 27 题 · 选项 B」；start/end 是那道题出处的时间，没有就是 None"""
+    qk, word = v['qk'], v.get('word', '')
+    qnum, where = _question_where(exam, qk)
+    body, is_layout = _question_blocks(exam).get(qk, ('', False))
+    sentence, s_off, e_off = body, v.get('start_offset', 0), v.get('end_offset', 0)
+    if is_layout:
+        m = re.match(r'^g(\d+)\.layout$', qk)
+        groups = exam.get('groups') or []
+        lay = _LayoutText(groups[int(m.group(1))].get('content_html') if m and int(m.group(1)) < len(groups) else '')
+        at = lay.text.find(word, max(0, (s_off or 0) - 40))
+        sentence = lay.lines_around(at if at >= 0 else max(0, lay.text.find(word)), spread=0) or word
+        s_off = max(0, sentence.find(word))
+        e_off = s_off + len(word)
+    start = end = None
+    q = next((q for g in exam.get('groups') or [] for q in g.get('questions') or []
+              if isinstance(q, dict) and str(q.get('num')) == str(qnum)), None)
+    ev = q.get('evidence') if q else None
+    if ev and exam.get('aligned') is not False:
+        segs = [s for s in data.get('segments') or [] if ev[0] <= s.get('id', -1) <= ev[1]]
+        if segs:
+            start, end = min(s['start'] for s in segs), max(s['end'] for s in segs)
+    return {
+        'kind': 'vocab', 'id': v['id'], 'segment_id': None, 'qk': qk, 'qnum': qnum, 'where': where,
+        'sentence': sentence, 'start': start, 'end': end,
+        'quote': word, 'body': v.get('meaning', ''),
+        'start_offset': s_off, 'end_offset': e_off, 'created_at': '',
+    }
 
 
 @listening_review_bp.route('/api/listening_review/all_notes', methods=['GET'])
@@ -1043,11 +1326,18 @@ def all_notes():
                 'start_offset': n['start_offset'], 'end_offset': n['end_offset'],
                 'created_at': n.get('created_at', '')
             })
+        exam = None
         for v in data.get('vocab_annotations', []):
-            seg = seg_map.get(v['segment_id'], {})
+            if v.get('qk'):
+                # 题目上的生词：句子是那段题目文字，时间是那道题出处的时间（没有出处就排在最后、不能播）
+                if exam is None:
+                    exam = _load_exam(p['id']) or {}
+                entries.append(_question_vocab_entry(v, exam, data))
+                continue
+            seg = seg_map.get(v.get('segment_id'), {})
             entries.append({
                 'kind': 'vocab', 'id': v['id'],
-                'segment_id': v['segment_id'], 'sentence': seg.get('text', ''),
+                'segment_id': v.get('segment_id'), 'sentence': seg.get('text', ''),
                 'start': seg.get('start', 0), 'end': seg.get('end', 0),
                 'quote': v['word'], 'body': v['meaning'],
                 'start_offset': v['start_offset'], 'end_offset': v['end_offset'],
@@ -1057,7 +1347,7 @@ def all_notes():
         if not entries:
             continue
 
-        entries.sort(key=lambda e: (e['start'], e['start_offset']))
+        entries.sort(key=lambda e: (e['start'] if e['start'] is not None else float('inf'), e['start_offset'] or 0))
         note_n = sum(1 for e in entries if e['kind'] == 'note')
         vocab_n = len(entries) - note_n
         total_notes += note_n
@@ -1380,9 +1670,41 @@ def toggle_error_tag(project_id):
     })
 
 
+def _int_or_none(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _vocab_anchor(body):
+    """生词挂在哪：字幕的一句（segment_id）或题目里的一段文字（qk，见 _question_blocks）。返回 (segment_id, qk) 或 None"""
+    qk = body.get('qk')
+    if qk is not None:
+        return (None, qk) if isinstance(qk, str) and qk else None
+    seg = body.get('segment_id')
+    return (seg, None) if seg is not None else None
+
+
+def _same_vocab(a, segment_id, qk, start, end):
+    if qk is not None:
+        return a.get('qk') == qk and a.get('start_offset') == start and a.get('end_offset') == end
+    return (not a.get('qk') and str(a.get('segment_id')) == str(segment_id)
+            and a.get('start_offset') == start and a.get('end_offset') == end)
+
+
+def _new_vocab(segment_id, qk, word, meaning, start, end):
+    ann = {'id': f"v_{str(uuid.uuid4())[:6]}", 'segment_id': segment_id, 'word': word, 'meaning': meaning,
+           'start_offset': start, 'end_offset': end}
+    if qk is not None:
+        ann['qk'] = qk   # 题目上的生词：segment_id 是 None
+    return ann
+
+
 @listening_review_bp.route('/api/listening_review/project/<project_id>/vocab', methods=['PUT'])
 @_serialized
 def add_vocab(project_id):
+    """加一个生词（字幕里的给 segment_id，题目里的给 qk），或者带 id 改已有生词的释义"""
     username = _get_auth_username()
     if not username:
         return jsonify({'error': '未登录或token无效'}), 401
@@ -1392,43 +1714,148 @@ def add_vocab(project_id):
         return jsonify({'error': '项目不存在'}), 404
 
     body = request.get_json(silent=True) or {}
-    segment_id = body.get('segment_id')
-    word = body.get('word', '').strip()
-    meaning = body.get('meaning', '').strip()
-    start_offset = body.get('start_offset')
-    end_offset = body.get('end_offset')
-
-    if segment_id is None or not word or not meaning or start_offset is None or end_offset is None:
+    word = str(body.get('word') or '').strip()
+    meaning = str(body.get('meaning') or '').strip()
+    if not meaning:
         return jsonify({'error': '缺少必要参数'}), 400
 
     data = _load_project_data(project_id)
     if not data:
         return jsonify({'error': '项目数据不存在'}), 404
-
     annotations = data.get('vocab_annotations', [])
 
-    # Check if same word at same position already exists, update it
     existing_id = body.get('id')
     if existing_id:
-        for ann in annotations:
-            if ann['id'] == existing_id:
-                ann['meaning'] = meaning
-                break
+        ann = next((a for a in annotations if a['id'] == existing_id), None)
+        if not ann:
+            return jsonify({'error': '这个生词已经删掉了'}), 404
+        ann['meaning'] = meaning
     else:
-        annotation = {
-            'id': f"v_{str(uuid.uuid4())[:6]}",
-            'segment_id': segment_id,
-            'word': word,
-            'meaning': meaning,
-            'start_offset': start_offset,
-            'end_offset': end_offset
-        }
-        annotations.append(annotation)
+        anchor = _vocab_anchor(body)
+        start, end = _int_or_none(body.get('start_offset')), _int_or_none(body.get('end_offset'))
+        if anchor is None or not word or start is None or end is None:
+            return jsonify({'error': '缺少必要参数'}), 400
+        segment_id, qk = anchor
+        if qk is not None and not _question_range_ok(_load_exam(project_id), qk, start, end, word):
+            return jsonify({'error': '选择范围无效'}), 400
+        annotations.append(_new_vocab(segment_id, qk, word, meaning, start, end))
 
     data['vocab_annotations'] = annotations
     _save_project_data(project_id, data)
 
     return jsonify({'success': True, 'data': data})
+
+
+@listening_review_bp.route('/api/listening_review/project/<project_id>/vocab/ai', methods=['POST'])
+def ai_vocab(project_id):
+    """三击查词 / 工具条「AI 释义」：拿选中的词和它所在的句子问模型（prompts/listening_lookup.yaml），
+    写好直接存成本篇生词，回 {meaning, annotation, data}。同一处已经有生词了就不再查，直接回那条。
+    等模型的时候不拿锁，别的请求照常走。"""
+    username = _get_auth_username()
+    if not username:
+        return jsonify({'error': '未登录或token无效'}), 401
+    body = request.get_json(silent=True) or {}
+    word = str(body.get('word') or '').strip()
+    anchor = _vocab_anchor(body)
+    start, end = _int_or_none(body.get('start_offset')), _int_or_none(body.get('end_offset'))
+    if anchor is None or not word or start is None or end is None:
+        return jsonify({'error': '缺少必要参数'}), 400
+    if len(word) > LOOKUP_WORD_CHARS or not re.search(r'[A-Za-z]', word):
+        return jsonify({'error': 'AI 释义只查英文单词和短语'}), 400
+    segment_id, qk = anchor
+
+    with _store_lock:
+        projects, idx = _find_user_project(username, project_id)
+        if idx == -1:
+            return jsonify({'error': '项目不存在'}), 404
+        data = _load_project_data(project_id)
+        if not data:
+            return jsonify({'error': '项目数据不存在'}), 404
+        same = next((a for a in data.get('vocab_annotations', []) if _same_vocab(a, segment_id, qk, start, end)), None)
+        if same:
+            return jsonify({'success': True, 'meaning': same['meaning'], 'annotation': same, 'data': data, 'existing': True})
+        context = _vocab_context(data, _load_exam(project_id) if qk is not None else None, segment_id, qk, start, end, word)
+    if context is None:
+        return jsonify({'error': '选择范围无效'}), 400
+    if len(context) > LOOKUP_CONTEXT_CHARS:
+        at = max(0, context.find(word))
+        lo = max(0, at - LOOKUP_CONTEXT_CHARS // 2)
+        context = context[lo:lo + LOOKUP_CONTEXT_CHARS]
+
+    cfg = load_prompt('listening_lookup')
+    try:
+        reply = call_llm(cfg, [
+            {'role': 'system', 'content': cfg['system_prompt']},
+            {'role': 'user', 'content': cfg['user_prompt'].format(word=word, context=context)},
+        ])
+        meaning = parse_llm_json(reply).get('meaning')
+    except Exception as e:
+        logging.warning('[listening_lookup] %r: %s', word, e)
+        return jsonify({'error': 'AI 释义暂时取不到'}), 502
+    meaning = ' '.join(str(meaning or '').split())[:LOOKUP_MEANING_CHARS]
+    if not meaning:
+        return jsonify({'error': 'AI 没给出释义'}), 502
+
+    with _store_lock:
+        data = _load_project_data(project_id)
+        if not data:
+            return jsonify({'error': '项目数据不存在'}), 404
+        annotations = data.setdefault('vocab_annotations', [])
+        ann = next((a for a in annotations if _same_vocab(a, segment_id, qk, start, end)), None)
+        if ann is None:   # 等模型的时候没有别的请求存过同一处
+            ann = _new_vocab(segment_id, qk, word, meaning, start, end)
+            annotations.append(ann)
+            _save_project_data(project_id, data)
+    return jsonify({'success': True, 'meaning': ann['meaning'], 'annotation': ann, 'data': data})
+
+
+@listening_review_bp.route('/api/listening_review/project/<project_id>/question_zh', methods=['POST'])
+def question_zh(project_id):
+    """题目译文：页面把还没有译文的题目文字发过来 {texts: [...]}，这里核对确实是这篇的题目（不白给别的文字翻译），
+    没翻过的交给模型（prompts/listening_question_translate.yaml），存进 exam.json 的 question_zh {英文: 中文}，
+    回 {zh: {英文: 中文}}（只回问到的）。以前导入的篇、新导入的篇都走这里，重新导入同一个 Part 不会冲掉译文。"""
+    username = _get_auth_username()
+    if not username:
+        return jsonify({'error': '未登录或token无效'}), 401
+    body = request.get_json(silent=True) or {}
+    raw = body.get('texts')
+    if not isinstance(raw, list):
+        return jsonify({'error': '缺少必要参数'}), 400
+    asked = []
+    for t in raw[:QZH_MAX_ITEMS]:
+        key = _qzh_key(t) if isinstance(t, str) else ''
+        if key and len(key) <= QZH_MAX_CHARS and re.search(r'[A-Za-z]{2,}', key) and key not in asked:
+            asked.append(key)
+
+    with _store_lock:
+        projects, idx = _find_user_project(username, project_id)
+        if idx == -1:
+            return jsonify({'error': '项目不存在'}), 404
+        exam = _load_exam(project_id)
+        if not exam:
+            return jsonify({'error': '这篇没有题目'}), 404
+        known = exam.get('question_zh') if isinstance(exam.get('question_zh'), dict) else {}
+        texts, layouts = _question_texts(exam)
+    allowed = [t for t in asked if _qzh_allowed(t, texts, layouts)]
+    missing = [t for t in allowed if not known.get(t)]
+    if missing:
+        try:
+            got = _translate_questions(missing)
+        except Exception as e:
+            logging.warning('[listening_question_translate] %s: %s', project_id, e)
+            return jsonify({'error': '题目译文没生成出来'}), 502
+        if got:
+            with _store_lock:
+                exam = _load_exam(project_id)
+                if exam:
+                    stored = exam.get('question_zh') if isinstance(exam.get('question_zh'), dict) else {}
+                    for k, v in got.items():
+                        stored.setdefault(k, v)
+                    exam['question_zh'] = stored
+                    save_json_atomic(_exam_path(project_id), exam)
+                    known = stored
+    return jsonify({'success': True, 'zh': {t: known[t] for t in allowed if known.get(t)},
+                    'missing': [t for t in allowed if not known.get(t)]})
 
 
 @listening_review_bp.route('/api/listening_review/project/<project_id>/vocab/<word_id>', methods=['DELETE'])

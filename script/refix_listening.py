@@ -241,6 +241,9 @@ def cmd_apply(keywords, write=True):
         # 生词（需要重算字符偏移）
         vocab = []
         for a in old.get('vocab_annotations') or []:
+            if a.get('qk'):   # 题目上的生词（2026-12 起）不挂在字幕句子上，原样留着
+                vocab.append(a)
+                continue
             nid, ov, o = remap_id(a['segment_id'])
             if nid is None:
                 lost.append(f'📖 {a["word"]} 旧句不存在')

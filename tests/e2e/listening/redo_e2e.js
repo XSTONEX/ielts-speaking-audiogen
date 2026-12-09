@@ -230,9 +230,12 @@ async function openByTitle(page, re) {
   check('map: plan + answer-sheet grid, one row per question', g0.img && g0.emptyOpts === 0 && g0.cols.startsWith('位置ABCDE') && g0.rows === '1:C+ 2:BxE+ 3:A?', g0);
   check('multi: both numbers, tray, shared options with 漏选', g0.nums === '4 5!' && g0.marks === '你选 · 对,你选,漏选' && /对 1 题/.test(g0.tray || '') && /5\s*C\s*D/.test(g0.tray || ''), g0);
   await page.click('#questionsPane .lq-grid tr[data-q="2"]');
+  // 2026-12-08 起点题目文字等 0.28 秒再展开（双击 / 三击是在查词），等它展开再看
+  await page.waitForFunction(() => document.querySelector('#questionsPane .lq-grid__qx .lr-qx'), null, { timeout: 2000 }).catch(() => {});
   const gq = await page.evaluate(() => ({ sel: !!document.querySelector('#questionsPane .lq-grid tr.is-sel[data-q="2"]'), qx: (document.querySelector('#questionsPane .lq-grid__qx .lr-qx') || {}).innerText || '' }));
   check('clicking a grid row opens its explanation under the row', gq.sel && /你的答案\s*B/.test(gq.qx), gq);
   await page.click('#questionsPane .lq-q__stem[data-q="4"]');
+  await page.waitForFunction(() => document.querySelector('#questionsPane .lr-qx'), null, { timeout: 2000 }).catch(() => {});
   const qx = await page.evaluate(() => (document.querySelector('#questionsPane .lr-qx') || {}).innerText || '');
   check('multi explanation lists both letters', /你选\s*B、C/.test(qx) && /正确答案\s*B、D（不分先后）/.test(qx), qx);
 

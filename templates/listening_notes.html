@@ -199,7 +199,7 @@ function matches(e) {
 //  Sentence audio playback (browse click + review auto-play)
 // ===================================================================
 function playEntry(e) {
-  if (!e || !e.audio_filename) return;
+  if (!e || !e.audio_filename || e.start == null) return;   // 题目上的生词没有出处时不能播
   const tk = localStorage.getItem('authToken');
   const src = `/api/listening_review/audio/${e.project_id}/${encodeURIComponent(e.audio_filename)}?token=${encodeURIComponent(tk)}`;
   audio.dataset.playEnd = (e.end != null ? e.end : '');
@@ -375,13 +375,21 @@ function renderBrowse() {
   updatePlayingUI();
 }
 
+// 「去原文」：字幕里的跳到那一句；题目上的生词打开那道题
+function deepLink(e) {
+  const base = `/listening_review?project=${encodeURIComponent(e.project_id)}`;
+  return e.qk ? `${base}&q=${encodeURIComponent(e.qnum || '')}` : `${base}&seg=${e.segment_id}`;
+}
+
 function entryCardHtml(e) {
   const sentence = renderSentenceWithSpan(e.sentence, e.start_offset, e.end_offset, e.kind);
   const what = e.kind === 'note' ? '这条笔记' : '这个生词';
-  const deep = `/listening_review?project=${encodeURIComponent(e.project_id)}&seg=${e.segment_id}`;
+  const deep = deepLink(e);
+  const when = e.qk ? `${esc(e.where || '题目')}${e.start != null ? ' · ' + formatTime(e.start) : ''}` : formatTime(e.start);
+  const canPlay = !e.qk || e.start != null;
   return `
     <article class="lr-card np-card" data-uid="${esc(e.uid)}" title="点一下播放这句，再点暂停">
-      <div class="lr-card__top">${tagHtml(e.kind)}<button class="lr-card__play" type="button" data-act="play" aria-label="播放这句"><span class="np-glyph" style="display: inline-flex;">${ICONS.play}</span>${formatTime(e.start)}</button><span class="lr-meta lr-card__state">播放中</span>
+      <div class="lr-card__top">${tagHtml(e.kind)}${canPlay ? `<button class="lr-card__play" type="button" data-act="play" aria-label="${e.qk ? '播放这道题的出处' : '播放这句'}"><span class="np-glyph" style="display: inline-flex;">${ICONS.play}</span>${when}</button>` : `<span class="lr-meta">${when}</span>`}<span class="lr-meta lr-card__state">播放中</span>
         <div class="lr-card__acts"><a class="lr-link" href="${deep}" data-act="link">去原文</a><button class="lr-icon lr-icon--danger" type="button" data-act="delete" aria-label="删除${what}">${ICONS.trash}</button></div>
       </div>
       <p class="lr-card__en">${sentence}</p>
@@ -555,7 +563,7 @@ function renderReview() {
   const sentence = renderSentenceWithSpan(e.sentence, e.start_offset, e.end_offset, e.kind);
   const seen = state.masteredCount + state.idx + 1;
   const pct = total ? Math.round(seen / total * 100) : 0;
-  const deep = `/listening_review?project=${encodeURIComponent(e.project_id)}&seg=${e.segment_id}`;
+  const deep = deepLink(e);
 
   const face = state.revealed
     ? `<div class="lr-flash__back"><div class="lr-flash__label">${e.kind === 'note' ? '笔记' : '释义'}</div><div class="lr-flash__body">${esc(e.body)}</div></div>`
@@ -574,10 +582,10 @@ function renderReview() {
         <button class="ui-btn ui-btn--sm" type="button" onclick="setMode('browse')">退出复习</button>
       </div>
       <article id="flashCard" class="ui-card lr-flash${state.revealed ? ' is-revealed' : ''}">
-        <div class="lr-flash__top">${tagHtml(e.kind)}<span class="lr-flash__src">${esc(e.project_title)} · ${formatTime(e.start)}</span><span class="lr-spacer"></span><a class="lr-link" href="${deep}">去原文</a></div>
+        <div class="lr-flash__top">${tagHtml(e.kind)}<span class="lr-flash__src">${esc(e.project_title)} · ${e.qk ? esc(e.where || '题目') : formatTime(e.start)}</span><span class="lr-spacer"></span><a class="lr-link" href="${deep}">去原文</a></div>
         <p class="lr-flash__en">${sentence}</p>
         <div class="lr-flash__term">${esc(e.quote)}</div>
-        <div class="lr-flash__center"><button id="reviewPlayBtn" class="ui-btn ui-btn--sm" type="button" onclick="replayCurrent()">${ICONS.speaker}重听这句</button></div>
+        ${e.start != null ? `<div class="lr-flash__center"><button id="reviewPlayBtn" class="ui-btn ui-btn--sm" type="button" onclick="replayCurrent()">${ICONS.speaker}${e.qk ? '听这道题的出处' : '重听这句'}</button></div>` : ''}
         ${face}
       </article>
       <div class="lr-review__nav">

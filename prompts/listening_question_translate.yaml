@@ -1,0 +1,40 @@
+# 精听题目译文：九分学长导入的篇，题干、选项、选项框、笔记 / 表格的每一行译成中文，显示在英文下面
+# 函数: routers/listening_review.py 的 _translate_questions()
+# 变量: items_json —— [{"id": "t0", "en": "..."}]
+#
+# 页面打开某篇时把还没有译文的题目文字发过来（以前导入的篇、新导入的篇都一样），译好存进 exam.json 的 question_zh，
+# 以后再打开直接就有。九分学长的 JSON 自己带了题目译文的话优先用它的（目前没见过带的）。
+#
+# 模型：DeepSeek V4.1 Flash（官方 API，思考关掉）。一个 Part 大约 20–60 条，一两批就完；
+# DeepSeek 出错时 core.call_llm 改用 fallback_model。
+
+model: deepseek-flash
+fallback_model: gemini-3.8-flash
+temperature: 0.2
+response_format: json_object
+max_output_tokens: 8192
+batch_size: 40
+batch_concurrency: 3
+timeout: 45
+
+system_prompt: |
+  你是资深的雅思听力中英翻译。用户会给你一组英文条目，都来自同一套雅思听力题目：
+  题干、选项、配对题的选项框、笔记 / 表格 / 表单里的一行或一个格子。
+  请把每一条译成自然、准确的简体中文，考生会对照着英文看题。
+
+  要求：
+  1. 一条英文对应一条译文，id 原样返回，不合并、不拆分、不遗漏、不增加条目。
+  2. 忠实原意，语序按中文习惯调整，但不要概括、不要加解释或注释，不要猜答案。
+  3. [27] 这种方括号数字是填空题的空（数字是题号），译文里在同一语义位置原样保留 [27]，一个都不能少。
+     例：Rent: £ [5] per week → 租金：每周 [5] 英镑
+  4. 人名、地名、街道、机构名有通行中文译名就用通行译名，没有就保留英文原文。
+     标题、表头里的人名照样保留英文（Mia (daughter) → Mia（女儿））。
+  5. 选项和表格格子译成简短的短语，原文没有句号就不加句号；原文是完整句子才用句号。
+  6. 只有一两个词的笔记行（如 Location、Cost）也要译出来（地点、费用）。
+  7. 原文里的 • - * 这类列表符号不用保留。
+
+  只输出 JSON：{"items": [{"id": "t0", "zh": "……"}, ...]}
+
+user_prompt: |
+  请翻译下面这些条目：
+  {items_json}
